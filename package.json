@@ -1,0 +1,59 @@
+{
+  "name": "@kazu-labs/relay",
+  "version": "0.5.0-alpha.1",
+  "description": "One Slack DM for personal AI conversations and coding agents",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.14"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "bin": {
+    "relay": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc && chmod +x dist/cli.js",
+    "start": "node dist/cli.js start",
+    "demo": "RELAY_HOME=${RELAY_HOME:-.relay} tsx src/cli.ts demo",
+    "relay": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "vitest run",
+    "lint": "biome check src tests ui/app.js macos/*.mjs scripts",
+    "format": "biome check --write src",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "runner": "npm ci --prefix runner --ignore-scripts --no-audit --no-fund && docker build -t relay-runner:local runner",
+    "test:docker": "RELAY_DOCKER_TEST=1 vitest run --testTimeout 180000",
+    "test:cloud": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir .wrangler/test && node tests/cloud.mjs",
+    "mac:build": "pnpm build && node macos/build.mjs",
+    "test:ui": "node tests/dashboard.mjs",
+    "test:runtime": "node macos/runtime.mjs",
+    "mac:package": "pnpm build && node macos/build.mjs --portable",
+    "mac:release": "pnpm build && node macos/build.mjs --release",
+    "release:source": "node scripts/source.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@slack/bolt": "^5.2.1",
+    "commander": "^15.1.0",
+    "dotenv": "^18.0.10",
+    "openai": "^7.82.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^24.19.5",
+    "miniflare": "5.20261217.1",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kazu-Labs/relay.git"
+  },
+  "homepage": "https://github.com/Kazu-Labs/relay#readme",
+  "private": true
+}

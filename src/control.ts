@@ -1,0 +1,429 @@
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+import { z } from "zod";
+import { budget, chatConfig, mode, usage } from "./auth.js";
+import { briefing, forget, search, transcript } from "./history.js";
+import { cloudTransport, initMode, modes } from "./modes.js";
+import { halt, permissions, unlock } from "./safety.js";
+import { imageId, runnerImage } from "./sandbox.js";
+import { doctor } from "./service.js";
+import { move } from "./state.js";
+import { errorText, key, redact, type Store, uid } from "./store.js";
+import { register } from "./workspace.js";
+
+export function running(db: Store) {
+  const pid = db.meta<number>("pid");
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function snapshot(db: Store, demo = false) {
+  const alive = running(db);
+  const configFile = join(db.root, ".env");
+  const env = existsSync(configFile) ? dotenv.parse(readFileSync(configFile)) : {};
+  const selected = demo ? "awake" : env.RELAY_MODE || process.env.RELAY_MODE || "local";
+  const c = db.meta<{ state: string; at: number }>("connection");
+  const fresh = Date.now() - Number(db.meta("heartbeat") || 0) < 15000;
+  const link = demo
+    ? "simulated"
+    : !alive
+      ? "stopped"
+      : !fresh
+        ? "no heartbeat"
+        : selected === "cloud" && Date.now() - (c?.at || 0) > 45000
+          ? "stale"
+          : (c?.state ?? "starting");
+  const tasks = db
+    .all("task")
+    .sort((a, b) => b.updated - a.updated)
+    .map((t) => ({
+      id: t.id,
+      agent: t.agent,
+      project: t.project,
+      state: t.state,
+      at: t.updated,
+      label: redact(t.brief.at(-1) ?? "").slice(0, 160),
+      detail: t.question || t.report,
+      checks: t.evidence.map((e) => `${e.verdict} · ${e.check}`),
+      approval: t.state === "approval" ? key(t) : undefined,
+    }));
+  const providers = ["codex", "claude", "chatgpt", "anthropic", "chief"].map((id) => {
+    if (id === "codex" || id === "claude") {
+      const info = db.meta<{ state: string; quota?: string; at: number }>(
+        `health-${id}-${mode(id)}`,
+      );
+      return {
+        label: id === "codex" ? "Codex" : "Claude Code",
+        method: mode(id),
+        status: demo ? "Simulated" : (info?.state ?? "Not checked"),
+        quota: info?.quota,
+        at: info?.at,
+      };
+    }
+    let status = selected === "cloud" ? "Check in Slack" : "Disabled";
+    try {
+      chatConfig(id === "chatgpt" ? "chatgpt" : id === "chief" ? "chief" : "claude");
+      status = "Configured";
+    } catch {}
+    return {
+      label: id === "chatgpt" ? "ChatGPT" : id === "chief" ? "Chief of Staff" : "Claude",
+      method: "API",
+      status: demo ? "Simulated" : status,
+    };
+  });
+  const budgetState = budget(db);
+  return {
+    selected,
+    demo,
+    alive,
+    link,
+    contact: c?.at,
+    configured: existsSync(configFile),
+    paired: !!(db.meta("owner") || db.meta("link-owner")),
+    locked: !!db.meta("halt"),
+    revoked: !!db.meta("revoked"),
+    tasks,
+    providers,
+    projects: db.all("project").map(({ id, name, writes, paused, branch, agent }) => ({
+      id,
+      name,
+      writes,
+      paused,
+      branch,
+      agent,
+    })),
+    briefing: briefing(db),
+    budget: budgetState,
+    usage: usage(db),
+    chats: search(db, "").slice(0, 50),
+    turns: db
+      .all("turn")
+      .filter((x) => !["discarded", "done"].includes(x.state))
+      .map((t) => ({ id: t.conversation, state: t.state })),
+    unknown: db.all("notice").filter((n) => n.status === "unknown").length,
+    events: db.logs().map(({ at, kind, subject }) => ({ at, kind, subject })),
+    home: db.root,
+    platform: process.platform,
+  };
+}
+export function revoke(db: Store) {
+  halt(db);
+  db.put("meta", "revoked", true);
+  db.put("meta", "stop", true);
+  db.put("meta", "pair", null);
+  db.log("revoked", "system");
+}
+const fields = z.enum([
+  "SLACK_APP_TOKEN",
+  "SLACK_BOT_TOKEN",
+  "RELAY_MODEL",
+  "RELAY_RATES",
+  "RELAY_OPENAI_API_KEY",
+  "RELAY_CHATGPT_API_KEY",
+  "RELAY_CHATGPT_MODEL",
+  "RELAY_CLAUDE_CHAT_API_KEY",
+  "RELAY_CLAUDE_CHAT_MODEL",
+  "RELAY_CHAT_APIS",
+  "RELAY_DAILY_USD",
+  "RELAY_RETENTION_DAYS",
+  "RELAY_LINK_OWNER",
+  "RELAY_CLOUD_URL",
+  "RELAY_SLACK_OWNER",
+  "SLACK_SIGNING_SECRET",
+]);
+const workerFields = new Set([
+  "RELAY_MODEL",
+  "RELAY_RATES",
+  "SLACK_BOT_TOKEN",
+  "RELAY_SLACK_OWNER",
+  "SLACK_SIGNING_SECRET",
+  "RELAY_OPENAI_API_KEY",
+  "RELAY_CHATGPT_API_KEY",
+  "RELAY_CHATGPT_MODEL",
+  "RELAY_CLAUDE_CHAT_API_KEY",
+  "RELAY_CLAUDE_CHAT_MODEL",
+  "RELAY_CHAT_APIS",
+  "RELAY_DAILY_USD",
+  "RELAY_RETENTION_DAYS",
+]);
+function writePrivate(path: string, data: string) {
+  const temp = `${path}.${uid()}`;
+  writeFileSync(temp, data, { flag: "wx", mode: 0o600 });
+  renameSync(temp, path);
+}
+function settings(db: Store, input: unknown) {
+  if (running(db)) throw Error("Stop the service before changing settings.");
+  const { values, selected } = z
+    .object({ selected: modes, values: z.partialRecord(fields, z.string().max(500)) })
+    .parse(input);
+  const file = join(db.root, ".env"),
+    worker = join(db.root, "worker.json");
+  const cloud = selected === "cloud";
+  if (!existsSync(file)) initMode(db.root, selected);
+  const original = readFileSync(file, "utf8");
+  if ((dotenv.parse(original).RELAY_MODE === "cloud") !== cloud)
+    throw Error("Choose a fresh profile to switch Slack transports.");
+  const secrets = cloud ? JSON.parse(readFileSync(worker, "utf8")) : {};
+  const patch: Record<string, string> = { RELAY_MODE: selected };
+  for (const [name, raw] of Object.entries(values)) {
+    const value = raw.trim();
+    if (!value) continue;
+    if (name === "RELAY_RATES") {
+      let rates: Record<string, [number, number]>;
+      try {
+        rates = z
+          .record(
+            z.string().regex(/^[a-zA-Z0-9_.:/-]+$/),
+            z.tuple([z.number().positive(), z.number().positive()]),
+          )
+          .parse(JSON.parse(value));
+      } catch {
+        throw Error("Enter model prices as JSON with input and output USD per million tokens.");
+      }
+      const json = JSON.stringify(rates);
+      if (cloud) secrets[name] = json;
+      else patch[name] = json;
+      continue;
+    }
+    if (
+      !/^[A-Za-z0-9_.,:/+=-]+$/.test(value) ||
+      (name === "RELAY_DAILY_USD" && !/^\d+(\.\d+)?$/.test(value)) ||
+      (name === "RELAY_RETENTION_DAYS" && !/^\d+$/.test(value))
+    )
+      throw Error(`Invalid value for ${name}`);
+    if (cloud && workerFields.has(name)) secrets[name] = value;
+    else if (
+      cloud
+        ? ["RELAY_LINK_OWNER", "RELAY_CLOUD_URL"].includes(name)
+        : ![
+            "RELAY_CLOUD_URL",
+            "RELAY_LINK_OWNER",
+            "RELAY_SLACK_OWNER",
+            "SLACK_SIGNING_SECRET",
+          ].includes(name)
+    )
+      patch[name] = value;
+    else throw Error(`Wrong profile for ${name}`);
+  }
+  if (cloud) writePrivate(worker, `${JSON.stringify(secrets, null, 2)}\n`);
+  const kept = original
+    .split("\n")
+    .filter(
+      (line) => !Object.hasOwn(patch, line.match(/^\s*(?:export\s+)?([A-Z_]+)\s*=/)?.[1] ?? ""),
+    );
+  writePrivate(
+    file,
+    `${kept.join("\n").trimEnd()}\n${Object.entries(patch)
+      .map(([k, v]) => `${k}=${k === "RELAY_RATES" ? `'${v}'` : v}`)
+      .join("\n")}\n`,
+  );
+  for (const [k, v] of Object.entries(patch)) process.env[k] = v;
+  db.log("settings", "profile", { selected, keys: Object.keys(values) });
+  return cloud
+    ? "Saved locally. Deploy the Worker settings separately."
+    : "Saved. Start Relay to apply.";
+}
+
+function cliArgs(...args: string[]) {
+  const ts = import.meta.url.endsWith(".ts");
+  return [
+    ...(ts ? ["--import", import.meta.resolve("tsx")] : []),
+    fileURLToPath(new URL(ts ? "./cli.ts" : "./cli.js", import.meta.url)),
+    ...args,
+  ];
+}
+const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+async function operation(db: Store, action: string, input: unknown, demo: boolean) {
+  if (action === "status") return snapshot(db, demo);
+  if (action === "search") return search(db, z.string().max(160).parse(input)).slice(0, 100);
+  if (action === "history") {
+    const c = db.get("conversation", z.string().parse(input));
+    return c ? transcript(db, c).slice(-60) : [];
+  }
+  if (action === "halt") {
+    db.tx(() => {
+      halt(db);
+      if (demo) for (const t of db.all("task")) if (t.state === "stopping") move(db, t, "paused");
+    });
+    return "Emergency stop recorded.";
+  }
+  if (action === "unlock")
+    return db.tx(() => unlock(db))
+      ? "Unlocked. Resume held work individually."
+      : "Check for tasks still stopping.";
+  if (action === "forget")
+    return db.tx(() => forget(db, z.string().parse(input)))
+      ? "Transcript removed."
+      : "Finish or discard pending turns first.";
+  if (action === "permissions") {
+    const { id, writes } = z.object({ id: z.string(), writes: z.boolean() }).parse(input);
+    db.tx(() => permissions(db, id, writes));
+    return "Project permission saved.";
+  }
+  if (demo) throw Error("Unavailable in the offline demo.");
+  if (action === "revoke") {
+    db.tx(() => revoke(db));
+    return "Local profile revoked. Rotate tokens with each provider.";
+  }
+  if (db.meta("revoked")) throw Error("Revoked profile. Choose a fresh RELAY_HOME.");
+  if (action === "settings") return settings(db, input);
+  if (action === "doctor") {
+    await doctor(db);
+    const report = snapshot(db)
+      .providers.slice(0, 2)
+      .map((p) => `${p.label} · ${p.status}`);
+    try {
+      await imageId(runnerImage);
+      report.push("Docker runner · available");
+    } catch {
+      report.push(
+        "Docker runner · unavailable. Run pnpm runner for project work. Chat can still run.",
+      );
+    }
+    report.push(
+      process.env.RELAY_MODE === "cloud"
+        ? "Cloud link · verify in Slack with mac queue"
+        : db.meta("owner")
+          ? "Slack paired"
+          : "Slack needs pairing",
+    );
+    return report.join("\n");
+  }
+  if (action === "pair") return `DM this code within ten minutes · ${db.tx(() => db.pair())}`;
+  if (action === "login") {
+    const agent = z.enum(["codex", "claude"]).parse(input);
+    if (mode(agent) !== "subscription") throw Error("Switch the agent to subscription mode first.");
+    const cmd = `RELAY_HOME=${quote(db.root)} ${[process.execPath, ...cliArgs("login", agent)].map(quote).join(" ")}`;
+    if (process.platform !== "darwin") return cmd;
+    execFileSync(
+      "/usr/bin/osascript",
+      [
+        "-e",
+        'on run argv\n tell application "Terminal" to do script (item 1 of argv)\n tell application "Terminal" to activate\nend run',
+        cmd,
+      ],
+      { stdio: "ignore", timeout: 15000 },
+    );
+    return "Complete the provider login in Terminal.";
+  }
+  if (action === "project") {
+    const { name, path } = z
+      .object({ name: z.string().min(1).max(60), path: z.string().startsWith("/") })
+      .parse(input);
+    const project = register(name, path);
+    db.tx(() => {
+      if (db.all("project").some((p) => p.id === project.id || p.path === project.path))
+        throw Error("Already registered");
+      db.put("project", project.id, project);
+      db.log("project-add", project.id);
+    });
+    return "Project added with read-only access.";
+  }
+  if (action === "start") {
+    if (running(db)) throw Error("Relay is already running.");
+    if (process.env.RELAY_MODE === "cloud") {
+      cloudTransport();
+      if (!process.env.RELAY_LINK_OWNER)
+        throw Error("Complete the cloud link identity before starting.");
+    } else if (
+      process.env.RELAY_KEYCHAIN !== "1" &&
+      (!process.env.SLACK_APP_TOKEN || !process.env.SLACK_BOT_TOKEN)
+    )
+      throw Error("Save both Slack tokens before starting.");
+    if (process.env.RELAY_MODE === "awake" && process.platform !== "darwin")
+      throw Error("Choose local mode on this computer. Awake requires macOS.");
+    const child = spawn(process.execPath, cliArgs("start"), {
+      env: { ...process.env, RELAY_HOME: db.root },
+      detached: true,
+      stdio: "ignore",
+    });
+    await new Promise<void>((ok, fail) => {
+      child.once("spawn", ok);
+      child.once("error", fail);
+    });
+    child.unref();
+    return "Start requested. Check the connection status.";
+  }
+  if (action === "stop") {
+    db.put("meta", "stop", true);
+    return "Shutdown requested.";
+  }
+  throw Error("Unsupported control");
+}
+
+export async function dashboard(db: Store, demo = false, open = false) {
+  const secret = randomBytes(32).toString("hex");
+  let origin = "";
+  const server = createServer(async (req, res) => {
+    const end = (status: number, body: string, type = "text/plain") => {
+      res.writeHead(status, {
+        "content-type": `${type}; charset=utf-8`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-security-policy":
+          "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+      });
+      res.end(body);
+    };
+    if (`http://${req.headers.host}` !== origin) return end(403, "Denied");
+    if (req.method === "GET") {
+      const item = new Map([
+        ["/", ["index.html", "text/html"]],
+        ["/app.js", ["app.js", "text/javascript"]],
+        ["/style.css", ["style.css", "text/css"]],
+        ["/mark.svg", ["mark.svg", "image/svg+xml"]],
+      ]).get(req.url ?? "");
+      if (!item) return end(404, "Missing");
+      return end(200, readFileSync(new URL(`../ui/${item[0]}`, import.meta.url), "utf8"), item[1]);
+    }
+    if (
+      req.method !== "POST" ||
+      req.url !== "/control" ||
+      req.headers.origin !== origin ||
+      req.headers.authorization !== `Bearer ${secret}` ||
+      req.headers["content-type"] !== "application/json"
+    )
+      return end(403, "Denied");
+    try {
+      let raw = "";
+      req.setEncoding("utf8");
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 16000) return end(413, "Request too large");
+      }
+      const { action, input } = JSON.parse(raw);
+      timer.refresh();
+      const result = await operation(db, action, input, demo);
+      end(200, JSON.stringify(result), "application/json");
+    } catch (e) {
+      end(
+        400,
+        JSON.stringify(e instanceof z.ZodError ? "Check the input fields." : errorText(e)),
+        "application/json",
+      );
+    }
+  });
+  const timer = setTimeout(() => server.close(), 1200000);
+  server.on("close", () => clearTimeout(timer));
+  await new Promise<void>((ok, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", ok);
+  });
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw Error("Could not open local controls");
+  origin = `http://127.0.0.1:${addr.port}`;
+  const url = `${origin}/#${secret}`;
+  if (open && process.platform === "darwin")
+    execFileSync("/usr/bin/open", [url], { env: { HOME: process.env.HOME } });
+  return { server, url };
+}

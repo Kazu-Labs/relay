@@ -1,0 +1,31 @@
+name: Pilot checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - if: runner.os == 'macOS'
+        run: pnpm mac:build && pnpm mac:package
+      - if: runner.os == 'Linux'
+        run: pnpm test:cloud
+      - run: printf 'Ask Codex to review Hima\nstatus\n/exit\n' | node dist/cli.js demo
+      - if: runner.os == 'Linux'
+        run: |
+          pnpm release:source
+          pnpm test:runtime
+          pnpm runner
+          CHROME_BIN="$(command -v google-chrome)" pnpm test:ui
+          pnpm test:docker

@@ -1,0 +1,488 @@
+import { join } from "node:path";
+import { Capacity, day, mode, Unavailable, usage } from "./auth.js";
+import { type Part, propose, readOnly } from "./chief.js";
+import { chatHelp, routeChat } from "./conversations.js";
+import { briefing, historyControl } from "./history.js";
+import { routeMac } from "./link.js";
+import { safetyControl } from "./safety.js";
+import { current, describe, details, move, queue, stop } from "./state.js";
+import {
+  errorText,
+  key,
+  type Message,
+  type Project,
+  type Ref,
+  ref,
+  type Store,
+  type Task,
+  uid,
+} from "./store.js";
+import { reviewedPatch } from "./workspace.js";
+
+function mentions(s: string, name: string) {
+  return new RegExp(
+    `(?:^|[^a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^a-z0-9])`,
+    "i",
+  ).test(s);
+}
+export function status(db: Store) {
+  const projects = db.all("project").sort((a, b) => b.priority - a.priority);
+  const tasks = db.all("task").filter((t) => t.state !== "canceled");
+  return (
+    projects
+      .map((p) => {
+        const items = tasks
+          .filter((t) => t.project === p.id)
+          .sort(
+            (a, b) =>
+              Number(b.state !== "accepted") - Number(a.state !== "accepted") ||
+              b.updated - a.updated,
+          );
+        return [
+          p.name +
+            (p.paused ? " · paused" : "") +
+            (p.priority ? ` · priority ${p.priority}` : "") +
+            (p.goal ? ` · ${p.goal}` : ""),
+          ...items
+            .slice(0, 8)
+            .map((t) =>
+              [describe(t), t.question || t.report?.slice(0, 100)].filter(Boolean).join(" — "),
+            ),
+          items.length > 8 ? "More in relay task list" : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+      })
+      .join("\n\n") || "No projects yet. Use relay project add locally."
+  );
+}
+function projectPause(db: Store, p: Project, paused: boolean) {
+  p.paused = paused;
+  p.updated = Date.now();
+  db.put("project", p.id, p);
+  if (paused)
+    for (const t of db.all("task").filter((t) => t.project === p.id)) {
+      if (["running", "approval", "input", "review"].includes(t.state)) stop(db, t, "paused");
+    }
+  return (
+    p.name +
+    (paused
+      ? " · queue held. Active stops requested."
+      : " · queue released. Resume paused tasks by ID.")
+  );
+}
+function make(db: Store, p: Project, part: Part, agent: Task["agent"], write: boolean) {
+  let id: string;
+  do {
+    id = `R-${uid().slice(0, 8)}`;
+  } while (db.get("task", id));
+  const t: Task = {
+    id,
+    project: p.id,
+    agent,
+    state: "queued",
+    revision: 1,
+    epoch: 0,
+    brief: [part.text],
+    criteria: part.criteria.length ? part.criteria : [part.text],
+    write,
+    executor: "sandbox",
+    dir: join(db.root, "work", id),
+    files: [],
+    elapsed: 0,
+    corrections: 0,
+    evidence: [],
+    created: Date.now(),
+    updated: Date.now(),
+  };
+  queue(db, t);
+  return t;
+}
+const help =
+  "Try “Ask Codex to review Hima Games”, “status”, “usage”, “pause Denwa”, “details R-…”, “accept R-…”, “rule add Denwa | Always require consent”. Reply in a report thread or include a task ID to revise it.";
+function route(db: Store, m: Message, part: Part, bound?: Ref) {
+  const s = part.text.trim();
+  const reply = (text: string, t?: Task) => db.notify(text, { thread: m.thread, ref: t && ref(t) });
+  const show = (t: Task) => reply(describe(t), t);
+  if (/^help$/i.test(s))
+    return reply(
+      `${chatHelp}\n${help}\nTry “search pricing”, “handoff C-ID to Claude | Review”, “briefing” or “emergency stop”.`,
+    );
+  if (/\b(usage|quota|spent|how much|close to (?:its |the )?limit)\b/i.test(s))
+    return reply(usage(db));
+  if (
+    /accomplish|needs (?:me|my)|attention|stuck|least confident|what should i prioritize/i.test(s)
+  ) {
+    const today = /accomplish/i.test(s);
+    const results = db
+      .all("task")
+      .filter((t) =>
+        today
+          ? day(t.updated) === day(Date.now()) && ["review", "accepted"].includes(t.state)
+          : /least confident/i.test(s)
+            ? t.evidence.some((e) => ["failed", "unverified"].includes(e.verdict))
+            : /stuck/i.test(s)
+              ? ["failed", "capacity", "recovery", "input", "stopping"].includes(t.state)
+              : ["approval", "input", "failed", "capacity", "recovery", "review"].includes(t.state),
+      );
+    results.sort(
+      (a, b) =>
+        db.get("project", b.project)!.priority - db.get("project", a.project)!.priority ||
+        a.updated - b.updated,
+    );
+    return reply(
+      results
+        .map((t) =>
+          [describe(t), t.question || t.report?.slice(0, 130)].filter(Boolean).join(" · "),
+        )
+        .join("\n") || "No matching tasks.",
+    );
+  }
+  if (
+    /^(?:status|briefing|what.*(?:working on|attention|needs me|accomplish|prioritize)|.*(?:stuck|least confident))/i.test(
+      s,
+    )
+  )
+    return reply(status(db));
+  if (!s) return reply("Empty instruction.");
+  if (part.action === "clarify" && !/^(?:pause|resume|prioritize)\b/i.test(s))
+    return reply("Please specify the project, task and intended action.");
+  if (/^(?:approve|retry|reassign|waive)\b/i.test(s) && m.text.trim() !== s)
+    return reply("Send that decision as a separate message.");
+  const tasks = db.all("task");
+  const ids = s.match(/\bR-[a-f0-9]{8}\b/gi) ?? [];
+  const matches = tasks.filter((t) => mentions(s, t.id));
+  const projects = db.all("project");
+  const named = projects.filter((p) => [p.name, p.id, ...p.aliases].some((a) => mentions(s, a)));
+  let t = bound ? current(db, bound) : matches[0];
+  if (bound && !t) return reply("That report has changed. Ask for status before acting.");
+  if (
+    named.length > 1 ||
+    ids.length > matches.length ||
+    matches.length > 1 ||
+    (t && ((matches[0] && matches[0].id !== t.id) || (named[0] && named[0].id !== t.project)))
+  )
+    return reply("Conflicting or unknown references. Send one current task ID per instruction.");
+  let p: Project | undefined = projects.find((p) => p.id === t?.project) ?? named[0];
+  if (!t && !p && /^(?:pause|resume|cancel|reject|reassign|retry|rule|rules|goal|waive)\b/i.test(s))
+    return reply("Include a registered project or task ID.");
+  if (
+    (!t && !p && /^(?:make|change|remove|add|use|go with)\b.*\b(?:for|in|on)\s+\S+/i.test(s)) ||
+    /^(?:if|unless|when|don't|do not|never ask)\b/i.test(s)
+  )
+    return reply("Please give a direct instruction with a current task ID or project name.");
+  if (
+    /^(?:approve|reject|cancel|waive|retry|reassign|pause|resume|accept)\b/i.test(s) &&
+    /\b(?:unless|if|after|when|except)\b/i.test(s)
+  )
+    return reply("Conditional decisions need an explicit, unconditional reply.");
+  const save = (p: Project) => {
+    p.updated = Date.now();
+    db.put("project", p.id, p);
+    db.log("project", p.id, { source: m.id });
+  };
+  if (p && !t) {
+    if (/^(pause|resume)\b/i.test(s)) return reply(projectPause(db, p, /^pause/i.test(s)));
+    if (/^(?:prioritize|.*focus on)\b/i.test(s)) {
+      p.priority = Math.max(0, ...projects.map((x) => x.priority)) + 1;
+      save(p);
+      const others = /pause everything else/i.test(m.text)
+        ? projects
+            .filter((x) => x.id !== p!.id && x.priority === 0)
+            .map((x) => projectPause(db, x, true))
+        : [];
+      return reply([`${p.name} is first.`, ...others].join("\n"));
+    }
+    if (/^goal\s/i.test(s) && s.includes("|")) {
+      p.goal = s.split("|")[1].trim();
+      save(p);
+    }
+    if (/^(goal|what.*goal)/i.test(s)) return reply(p.goal || "No goal set.");
+    const rule = s.match(/^rule (add|edit|remove)\b[^|]*\|\s*(.+)$/i);
+    if (rule) {
+      const action = rule[1].toLowerCase(),
+        value = rule[2];
+      const index = Number(value.split(" ")[0]) - 1;
+      const r = {
+        text: action === "edit" ? value.slice(value.indexOf(" ") + 1) : value,
+        source: m.id,
+        at: Date.now(),
+      };
+      if (action === "add") p.rules.push(r);
+      else if (!p.rules[index]) return reply("Check the rule number first.");
+      else if (action === "edit") p.rules[index] = r;
+      else p.rules.splice(index, 1);
+      save(p);
+    }
+    if (rule || /^(rules|what rules)/i.test(s))
+      return reply(p.rules.map((r, i) => `${i + 1}. ${r.text}`).join("\n") || "No saved rules.");
+    if (/^(always|never|i never)\b/i.test(s))
+      return reply(`Save for ${p.name}? Send “rule add ${p.id} | ${s}”.`);
+  }
+  const agent = /\bclaude\b/i.test(s) ? "claude" : /\bcodex\b/i.test(s) ? "codex" : p?.agent;
+  const dangerous =
+    /\b(deploy|purchase|send (?:an? )?(?:email|message)|transfer money|book a|delete user|credentials|api keys?|security settings)\b/i;
+  if (
+    !t &&
+    part.action === "create" &&
+    !/^(?:pause|resume|cancel|approve|accept|reject|retry|reassign|waive)\b/i.test(s)
+  ) {
+    if (!p || !agent)
+      return reply("Which registered project? Include its name and the instruction.");
+    if (dangerous.test(s) || (/\bclaude\b/i.test(s) && /\bcodex\b/i.test(s)))
+      return reply("I can only assign one local coding agent per task within the project policy.");
+    return show(make(db, p, part, agent, p.writes && !part.readOnly && !readOnly(s)));
+  }
+  if (!t && part.action === "create")
+    return reply("Name one registered project and an explicit instruction.");
+  if (!t) {
+    const candidates = tasks.filter(
+      (x) =>
+        (!p || x.project === p.id) && ["approval", "review", "input", "capacity"].includes(x.state),
+    );
+    if (candidates.length !== 1)
+      return reply(
+        "Which task? " +
+          (candidates.map((x) => `${x.id} ${x.project}`).join(" · ") ||
+            "Send a current ID or ask for a new task."),
+      );
+    t = candidates[0];
+    p = db.get("project", t.project);
+  }
+  if (!p) throw Error("Missing project");
+
+  if (!bound && !matches.length && !named.length && /\b(?:in|for|on)\s+[A-Z][a-z]+/.test(s))
+    return reply("Which project? Include a registered project or task ID.");
+  if (
+    !bound &&
+    !matches.length &&
+    !named.length &&
+    part.action === "follow" &&
+    !/^(?:yes|no|looks good|keep it|make |change |reduce |go with |use |i like |accept|approve|pause|details|resume|cancel|reject|try |please |remove |add )/i.test(
+      s,
+    )
+  )
+    return reply(`Which task? Include ${t.id} if you mean ${p.name}.`);
+  if (/^diff\b/i.test(s))
+    return reply(
+      `${reviewedPatch(t).slice(0, 2500)}\nCheck the full patch locally before applying.`,
+      t,
+    );
+  if (/^details/i.test(s)) return reply(details(t), t);
+  if (!Number.isFinite(m.received) || m.received < t.updated)
+    return reply("The task changed after that message. Check status.");
+  if (/^(pause|cancel|reject)\b/i.test(s)) {
+    stop(db, t, /^pause/i.test(s) ? "paused" : "canceled");
+    return show(t);
+  }
+  if (p.paused) return reply(`Resume ${p.name} first.`);
+  if (/^resume\b/i.test(s) && t.state === "paused") {
+    if (["review", "input", "capacity", "recovery", "failed"].includes(t.before ?? ""))
+      move(db, t, t.before!);
+    else if (t.before === "running") move(db, t, "recovery");
+    else queue(db, t);
+    return show(t);
+  }
+  if (
+    /^reassign\b/i.test(s) &&
+    t.state === "capacity" &&
+    matches.length === 1 &&
+    agent &&
+    agent !== t.agent &&
+    /\b(?:claude|codex)\b/i.test(s)
+  ) {
+    const next = make(
+      db,
+      p,
+      { ...part, text: t.brief.join("\n"), criteria: t.criteria },
+      agent,
+      t.write,
+    );
+    move(db, t, "canceled");
+    return show(next);
+  }
+  if (
+    (/^resume\b/i.test(s) && t.state === "capacity") ||
+    (/^retry\b/i.test(s) && matches.length && ["failed", "recovery"].includes(t.state))
+  ) {
+    if (t.state === "recovery" && !t.session)
+      return reply(
+        "No confirmed session. Inspect the worktree, cancel, then explicitly start a new task.",
+      );
+    if (t.state === "recovery" && !s.includes(key(t)))
+      return reply(
+        "Delivery uncertain. After local inspection send “retry " +
+          key(t) +
+          "” to repeat in the same session.",
+      );
+    queue(db, t);
+    return show(t);
+  }
+  const d = db.get("decision", key(t));
+  if (!d || d.closed || d.expires < Date.now() || d.session !== t.session)
+    return reply(
+      "No current decision. Use status to check the task or pause and resume to reopen review.",
+    );
+  if (s === "screenshot") {
+    const artifact = t.evidence.find((e) => e.artifact)?.artifact;
+    if (
+      !m.ref ||
+      !artifact ||
+      !d.options.includes(s) ||
+      process.env.RELAY_SLACK_SCREENSHOTS !== "1"
+    )
+      return reply("Use the screenshot button on a current review with private uploads enabled.");
+    const receipt = `share:${key(t)}`;
+    if (db.meta(receipt)) return reply("Screenshot already requested.");
+    db.put(
+      "meta",
+      receipt,
+      db.notify(`${t.id}-r${t.revision}.png`, { upload: artifact, ref: ref(t), routine: true }),
+    );
+    return;
+  }
+  if (t.state === "approval") {
+    if (((bound && s === "approve") || s === `approve ${key(t)}`) && mode(t.agent) === t.mode) {
+      move(db, t, "queued");
+      return show(t);
+    }
+    return show(t);
+  }
+  if (t.state === "capacity")
+    return reply(`Wait for capacity, resume by ID or reassign ${t.id} to another agent.`);
+  if (/^changes$/i.test(s))
+    return reply(`What should change for ${t.id}? Include its ID in your reply.`, t);
+  if (
+    /^(accept|looks good|keep it|yes)(?:[,.! ]*(?:go ahead|R-[a-f0-9]{8}))?[.! ]*$/i.test(s) &&
+    t.state === "review"
+  ) {
+    move(db, t, "accepted");
+    return reply(`Accepted ${t.id}. No merge or deployment.\n${details(t)}`, t);
+  }
+  if (/^waive\b/i.test(s) && t.state === "review" && matches.length) {
+    const e = t.evidence[Number(s.split(" ").at(-1)) - 1];
+    if (!e || e.verdict === "passed")
+      return reply("Send waive TASK_ID CHECK_NUMBER for an open check.");
+    e.verdict = "waived by owner";
+    move(db, t, "review");
+    return reply(details(t), t);
+  }
+  if (
+    dangerous.test(s) ||
+    /^(approve|accept|pause|resume|reassign|retry|waive|reject|rule)\b/i.test(s) ||
+    (agent && /\b(codex|claude)\b/i.test(s) && agent !== t.agent)
+  )
+    return reply(`Please clarify the change for ${t.id}.`);
+  t.brief.push(s);
+  t.revision++;
+  t.criteria.push(...part.criteria);
+  t.question = undefined;
+  t.report = undefined;
+  t.evidence = [];
+  if (readOnly(s) || part.readOnly) t.write = false;
+  queue(db, t);
+  return show(t);
+}
+export async function handle(db: Store, m: Message, demo = false) {
+  if (db.meta(`done:${m.id}`)) return;
+  if (
+    db.tx(() => {
+      if (!safetyControl(db, m)) return false;
+      db.put("meta", `done:${m.id}`, true);
+      return true;
+    })
+  )
+    return;
+  const follow = /^continue\s+(R-[a-f0-9]{8})\s*\|\s*([\s\S]+)$/i.exec(m.text.trim());
+  if (
+    !m.ref &&
+    db.tx(() => {
+      if (db.meta(`done:${m.id}`)) return true;
+      if (
+        !m.thread &&
+        /^(?:briefing|summarize (?:what happened )?(?:while i was asleep|overnight)|what (?:happened|changed) overnight|show me (?:everything )?waiting for (?:my )?approval)[?.!]*$/i.test(
+          m.text.trim(),
+        )
+      ) {
+        db.notify(briefing(db));
+        db.put("meta", `done:${m.id}`, true);
+        return true;
+      }
+      if (
+        m.text.length <= 8000 &&
+        !m.text.includes("[redacted]") &&
+        historyControl(db, m, (text) => {
+          routeChat(db, { ...m, text }, demo);
+        })
+      ) {
+        db.put("meta", `done:${m.id}`, true);
+        return true;
+      }
+      const inChat = m.thread && db.meta(`chat-ts:${m.thread}`);
+      if (
+        !(inChat ? routeChat(db, m, demo) : routeMac(db, m) || (!follow && routeChat(db, m, demo)))
+      )
+        return false;
+      db.put("meta", `done:${m.id}`, true);
+      return true;
+    })
+  )
+    return;
+  if (m.thread && !m.ref && !db.meta(`ts:${m.thread}`)) {
+    db.tx(() => {
+      db.notify("Unlinked thread. Send the conversation or task ID in the main DM.");
+      db.put("meta", `done:${m.id}`, true);
+    });
+    return;
+  }
+  let parts: Part[];
+  let failure =
+    "Could not validate the plan. Nothing dispatched. Check Chief settings or send shorter instructions.";
+  try {
+    parts =
+      m.text.length > 8000 || m.text.includes("[redacted]")
+        ? [{ text: "", action: "clarify", criteria: [], readOnly: true }]
+        : follow
+          ? [
+              {
+                text: `${follow[1]} ${follow[2]}`,
+                action: "follow",
+                criteria: [follow[2]],
+                readOnly: readOnly(follow[2]),
+              },
+            ]
+          : await propose(db, m.text, demo || !!m.ref);
+  } catch (e) {
+    if (e instanceof Capacity || e instanceof Unavailable)
+      failure = `${e.message}. Nothing dispatched.`;
+    parts = [];
+  }
+  db.tx(() => {
+    if (db.meta(`done:${m.id}`)) return;
+    if (db.meta("halt")) {
+      db.put("meta", `done:${m.id}`, true);
+      return;
+    }
+    const bound = m.ref ?? (m.thread ? db.meta<Ref>(`ts:${m.thread}`) : undefined);
+    if (!parts.length) db.notify(failure);
+    else if (m.thread && !bound) db.notify("Unlinked thread. Send the task ID in the main DM.");
+    else if (parts.length > 8 || m.text.length > 8000 || m.text.includes("[redacted]"))
+      db.notify(
+        "Message too long or contains sensitive content. Please shorten or remove secrets.",
+      );
+    else
+      for (const part of parts) {
+        db.db.exec("SAVEPOINT action");
+        try {
+          route(db, m, part, bound);
+          db.log("action", m.id, { part });
+        } catch (e) {
+          db.db.exec("ROLLBACK TO action");
+          db.notify(errorText(e));
+          db.log("rejected", m.id, { reason: errorText(e) });
+        }
+        db.db.exec("RELEASE action");
+      }
+    db.put("meta", `done:${m.id}`, true);
+  });
+}

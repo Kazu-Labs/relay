@@ -1,0 +1,60 @@
+# Public preview release guide
+
+**Current status – developer alpha.** The repository includes build scripts for macOS. No signed download, verified Homebrew tap, live workspace certification or provider endorsement is implied.
+
+## Compatibility and product boundaries
+
+| Surface | Supported design | Validation needed before public preview |
+| --- | --- | --- |
+| CLI and local dashboard | Node 24.14+, pnpm 11.25.0, Git, one local owner | Real clean Mac installations and supported browser versions |
+| Codex | Official App Server, version 0.180.0 contract, verified personal ChatGPT login | Current schema, plan support, provider permission and live continuation |
+| Claude Code | Official CLI 2.1.358 contract, structured output and resume. SDK reads local session metadata only | Current flags, programmatic subscription policy, overage controls and live continuation |
+| ChatGPT and Claude web | Selected export text can seed separate paid API conversations | Current export formats, model prices and provider retention |
+| Slack and Cloudflare | Private Socket Mode DM or signed Worker events and Durable Object | Real installation scopes, app reconnects, sleep and wake, retries, rotation and storage removal |
+| Code execution | Trusted Git projects, local Docker Linux containers, offline tools and Chromium | Docker Desktop and project-specific images on supported hardware |
+
+Use a provider's own app for live web account history. Use its official CLI for unrestricted interactive terminal workflows. Relay adds asynchronous Slack control, scoped code execution, review gates and local evidence. It does not mirror consumer chat history, run subscription tools in the cloud, or share accounts.
+
+## Reproducible checks
+
+Run from a clean checkout. Do not put live secrets in CI.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test:cloud
+pnpm test:runtime
+pnpm runner
+pnpm test:docker
+CHROME_BIN="$(command -v chromium)" pnpm test:ui
+printf 'new Codex Trip | Hello\ncontinue Trip | More\n/exit\n' | RELAY_HOME="$(mktemp -d)" pnpm demo
+```
+
+Use the installed Chrome path as appropriate. The Worker command performs a local dry run and Miniflare tests. The runtime test stages production dependencies without optional provider binaries and checks initialization, SDK import and offline chat. CI includes Linux and macOS jobs. Successful Linux checks do not certify macOS.
+
+## Maintainer validation
+
+1. Review [current provider documentation](architecture.md#contracts-and-release-checks), pricing and permitted personal programmatic use. Confirm the SDK, Node, runner image and all bundled dependency licenses permit the intended distribution. Supply required notices. Keep the official client installations separate.
+2. On each target Mac perform a clean install and connect a disposable Slack workspace. Run the [opt-in live tests](../CONTRIBUTING.md#optional-local-subscription-smoke-tests) with approval. Check the login mode in each provider. Verify a second turn resumes the same session. Confirm incorrect billing modes and unavailable sessions fail closed. Use synthetic limit events in automated tests.
+3. Use a disposable Git repo. Verify a read-only review, denied writes, approved edits, failed then passing tests, Chromium evidence, unchanged source and patch export. Test duplicates, stale buttons, provider disconnect and restart mid-turn. Any unauthorized change or repeat dispatch blocks release.
+4. Put the Mac to sleep. Check one queued subscription request, one response after wake and no unexpected API usage. If authorized, check one metered request against provider records. Test lock, revoke, token rotation, manual retry and teardown.
+5. Have independent pilot users set up their own accounts without help. Record exact versions, elapsed setup time, failure points and anonymized results with consent. Never collect provider logs or tokens. Fix blockers and repeat.
+6. Review the exact Git tree and release archive for secrets and personal files. Enable private vulnerability reports, branch protections and required checks. Publish only with owner approval.
+
+## Source release
+
+Run `pnpm release:source` from a clean commit to create a source ZIP and SHA-256 file in dist. The script checks release version consistency and rejects common credential patterns and private paths. It archives tracked files from HEAD only. Manually review the file list, media and commit history as well. No upload occurs.
+
+## macOS builds
+
+Use a clean native Mac with Xcode command line tools and an official Node distribution matched to the target architecture. Inspect the Node binary with `otool -L` to rule out local Homebrew runtime paths. Keep distribution builds free of local directories and profiles.
+
+- `pnpm mac:build` creates a checkout-bound ad hoc app for development.
+- `pnpm mac:package` builds a local test DMG with Node, the profile-independent CLI, UI and production packages. A new staging folder is used per build. The official Codex and Claude Code clients, Git and Docker must be installed separately.
+- `pnpm mac:release` requires RELAY_APPLE_IDENTITY set to the Developer ID Application identity, RELAY_NOTARY_PROFILE set to a preconfigured notarytool Keychain profile and RELAY_NODE_LICENSE pointing to the matching Node license. This command sends the signed image to Apple. Run it only with explicit authorization. It signs the nested runtime and app, creates and signs a disk image, requests notarization, staples and validates the ticket, assesses the image and generates a checksum and an architecture-specific cask in dist.
+
+Before distribution verify the mounted application with Gatekeeper on another Mac, test Terminal login permissions, move it to Applications and test startup after removing the source checkout. Review the generated cask URL and checksum against the actual approved release. Run Homebrew audit and install checks before adding it to a maintained tap. For two architectures combine the generated casks with Homebrew architecture-specific checksums. No automatic background updater runs.
+
+## Upgrade and uninstall
+
+Stop all listeners, quit the menu, and back up private profiles with appropriate encryption. Preserve wanted worktree patches. For source installs update the checkout, install from the frozen lockfile and rebuild. Update both sides of a cloud link. For a future published cask use `brew upgrade --cask relay` and `brew uninstall --cask relay` with the reviewed tap. For manual installs replace or remove Relay.app. Remove login items and launchd services. Uninstall leaves private data in place. Follow [security cleanup](../SECURITY.md#storage-and-incident-response) and [cloud removal](modes.md#switching-and-removal). Do not delete a profile containing the only copy of wanted work.

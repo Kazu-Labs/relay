@@ -1,0 +1,17 @@
+name: Feature proposal
+description: Suggest an improvement for a personal workspace
+body:
+  - type: textarea
+    id: use
+    attributes:
+      label: What are you trying to do?
+      description: Give an example Slack conversation with fictional data.
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: What should require approval?
+      description: Describe any new permissions, billing, data transfers or recovery risks.
+    validations:
+      required: true

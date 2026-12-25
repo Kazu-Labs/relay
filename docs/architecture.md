@@ -1,0 +1,84 @@
+# How a message becomes work
+
+The [operating mode](modes.md) selects a Slack ingress and storage location. Each local Node process owns a SQLite queue in WAL mode with full synchronous writes. The CLI can inspect that queue from other terminals. The shared Journal interface maps transactions to SQLite on the Mac and to synchronous SQLite transactions inside a Cloudflare Durable Object.
+
+## Mac and cloud modes
+
+- Local and awake modes use the Socket Mode flow below. Awake adds a child process running /usr/bin/caffeinate with an idle assertion tied to the parent PID. Relay releases it on shutdown. The menu app launches the same CLI and makes no model calls.
+- Cloud mode replaces Bolt with a Worker at /slack/events. Slack signatures cover the timestamp and exact raw body. The allowed workspace and user are configured before the first DM, which pins its channel. The Worker accepts only direct, unedited user messages. Event receipt and routing commit together before Slack acknowledgement. A single SQLite Durable Object serializes alarms, posts plain-text notices and dispatches at most one API turn per alarm. A watchdog handles interrupted turns as uncertain. A rate-limited Slack post can be retried. Ambiguous provider requests and Slack posts are never automatically replayed.
+- Cloud chat and local chat share conversation routing, history, opt-in checks, model clients, turn state and metering. Chief conversations use the dedicated Chief key and daily request count. Cloud Chief messages provide planning advice with no direct access to Mac state. A subscription destination enters the Mac mailbox. There is no cloud-native CLI or paid fallback.
+- The Mac initiates authenticated HTTPS POSTs to /exchange at 15-second intervals when connected. Owner identity and the private link token are both required. Responses include pending Mac commands. Only a subsequent exchange after local inbox persistence acknowledges them. Notice UUIDs suppress duplicate replies. A Mac response can carry a C-ID and title for Slack thread mapping. Text-only decisions must still pass local checks. /import accepts only an explicit, selected web transcript under 500 KB. No transcript uploads run automatically.
+- The optional self-managed always-on host and restricted SSH transport remain available separately. The diagram describes the local project execution path.
+
+```mermaid
+flowchart LR
+  DM[Slack DM] <--> B[Bolt Socket Mode]
+  B --> I[(Inbox)]
+  CLI[Terminal] --> R
+  I --> R[Router and policy]
+  R <--> C[Optional Chief via Responses API]
+  R --> T[(Conversation turns)]
+  T --> H[Subscription CLI or explicit chat API]
+  H --> D
+  R --> M[(Optional Mac queue)]
+  M <-->|SSH| P[Personal Mac worker]
+  R --> Q[(Tasks and commands)]
+  Q --> W[Worker]
+  W --> A[Codex App Server]
+  W --> L[Claude Code CLI]
+  A -->|Dynamic tool| S[Offline Docker shell]
+  L -->|Private MCP tool| S
+  S --> V[Import validation, tests and Chromium]
+  V --> D[(Decisions and outbox)]
+  D --> B
+```
+
+## Boundaries
+
+1. **Identity.** Slack pairs a workspace, user and DM with a short-lived local code. Bolt receives message.im and button payloads. A unique inbox ID handles event retries. Clicks require a stored Slack timestamp and the matching task, revision and decision generation.
+2. **Reasoning.** Local status, usage, decisions and project controls avoid model calls. For open-ended messages the Chief proposes a strict tool call. Its inputs contain the current message, project names and aliases, and up to twenty task identifiers and states. The planner cannot provide a path, issue a shell command or grant a permission. Verbatim parts must reconstruct the owner message. Each part executes under a SQLite savepoint so one unclear target need not block independent work. The evaluation call sees the current brief excerpt, requirements, evidence, changed file names and a limited report. It cannot alter verdicts.
+3. **Routing.** A bound button or report wins unless an explicit reference conflicts. Without a binding, use task ID, project name or alias and a unique pending decision. Ambiguity asks for clarification. An old generation is invalid even on the same revision. No recency fallback across multiple candidates. Single-report threads link to one revision. For grouped reports use buttons or an explicit ID in the main DM.
+4. **Execution.** A state change and command record commit together. Dispatch marks the command before external I/O. The worker checks project policy, billing mode, remaining time, session ownership and state. Each task owns a branch and worktree starting at the registered branch tip. An acknowledged session is reused on subsequent turns. The CLI never imports arbitrary conversations. Running turns must finish or stop before a follow-up can run. In-flight steering is deferred.
+5. **Evidence.** Both agents execute shell commands against isolated files and return a structured summary and question. Relay validates paths, exact preimages and sizes before importing text changes. Owner-configured verification commands run on separate fresh copies. A Playwright container shares only the offline network namespace of the temporary app. The agent cannot supply the verdict, executable, mount flags or assertion. The original checkout stays untouched. A temporary Git index generates a reviewable diff including new files. Export checks the reviewed digest. No auto-merge. Independent syntax and whitespace checks are separate from agent claims, product requirements, waivers and acceptance.
+6. **Delivery.** Immediate questions and reports enter a persistent outbox. Related project reviews share a Slack post within the batching interval. Quiet hours hold routine delivery. Slack rate-limit responses with Retry-After back off up to five attempts. An uncertain send stays unknown. Slack DMs remain subject to Slack retention.
+7. **Recovery.** On restart the service marks running or stopping work as recovery required, preserves the last session and holds unknown commands. A pause requests interruption first and records the final disposition when the adapter exits. Local process exit cannot prove remote cancellation. Queued work survives, subject to project holds. A task at capacity requires owner action. A missing session never causes an implicit new conversation.
+
+## Conversations and always-on operation
+
+The router checks the paired Slack event before any model planning. Explicit chat commands and thread replies bypass the Chief. A single transaction records the event receipt, conversation and turn. Original Slack timestamps and posted responses map to C-IDs. Task buttons stay bound to R-ID, revision and epoch. Mac messages require an explicit prefix. Unlinked threads and ambiguous titles stop locally.
+
+The chat scheduler serializes turns per conversation and shares the service concurrency limit with project work. A running turn interrupted by a restart becomes uncertain. Capacity, authentication and uncertain results all hold later messages for an explicit retry or discard. Chat turns cannot invoke the coding tool bridge. Acknowledgements pin native session IDs. Imports reject already-owned sessions and check native metadata again before continuation. Codex uses current-account thread/list and thread/resume. Claude Code uses local Agent SDK metadata and CLI --resume in the original directory. The original terminal should be idle.
+
+Export import is a local CLI operation. OpenAI Responses with store disabled and Anthropic Messages use dedicated keys, explicit opt-ins, a bounded text window and a shared daily chat request counter. Missing receipts or rates invalidate cost estimates. These copies have no live synchronization to consumer accounts. See [configuration and data flow](conversations.md).
+
+The self-managed host’s optional Mac link uses a restricted SSH key and a pinned Slack owner tuple. A short-lived exchange process on the hub receives worker text replies, deduplicates by notice UUID and returns pending requests. The worker persists inbox entries before acknowledging them on the next exchange. An ambiguous delivery can be repeated safely with the same ID while both databases survive. This covers transport only. Provider dispatch has separate uncertainty handling. Transport checks run every five seconds while connected, with no idle model calls.
+
+## Subscription boundary
+
+| Code | Interface | Evidence required |
+| --- | --- | --- |
+| src/chief.ts | OpenAI Responses through the official SDK | Explicit RELAY_OPENAI_API_KEY on the client, store disabled, SDK retries disabled |
+| src/codex.ts | App Server JSON messages over local stdio | initialize, account/read, personal ChatGPT plan, known model provider, read-only sandbox, matching thread and turn |
+| src/claude.ts | Unmodified Claude Code in print mode with stream-json | auth status JSON for first-party Claude.ai subscription, expected session ID on init and result |
+| src/auth.ts | Allowlisted child environments and metering | Worker-specific billing mode, no ambient provider keys, no Chief key |
+
+The Claude Agent SDK is used only for local metadata lookup. The CLI provides a supported login surface and structured print mode without requiring Relay to obtain or transport OAuth credentials. This pilot does not assert subscription coverage for the SDK. For repository tasks both clients launch outside the worktree. Codex uses the experimental App Server dynamic tool relay_shell with thread, turn and call IDs. The App Server host sandbox stays read-only and direct shell execution is off. Claude runs in restricted mode with built-ins disabled, strict MCP configuration, and an explicitly allowed mcp__relay__shell tool. A per-run stdio bridge talks to the coordinator through a socket in a private temporary directory. The bridge never gets to choose Docker arguments. Tool calls serialize behind the provider receipt and use the task's pinned local image ID. Provider requests to broaden permissions are denied. Questions return as structured results for the next turn. See [execution](execution.md).
+
+## Contracts and release checks
+
+Inspect actual versions with `codex app-server generate-json-schema --experimental --out /tmp/relay-schema`, `claude --help` and `claude auth status --help`. Recheck login fields, billing terms, CLI flags, model pricing and scopes before changing supported versions.
+
+- [Codex App Server](https://developers.openai.com/codex/app-server/) and [authentication](https://developers.openai.com/codex/auth/)
+- [Claude Code CLI](https://code.claude.com/docs/en/cli-reference), [programmatic mode](https://code.claude.com/docs/en/headless) and [authentication](https://code.claude.com/docs/en/authentication)
+- [Responses](https://platform.openai.com/docs/api-reference/responses)
+- [Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/), [Bolt](https://docs.slack.dev/tools/bolt-js/), [Block Kit](https://docs.slack.dev/block-kit/) and [scopes](https://docs.slack.dev/reference/scopes/)
+
+## Local controls and coordination
+
+The browser and listener are separate processes sharing the selected profile through short SQLite transactions. The browser gets static local assets and a JSON endpoint on a random loopback port. Every control request must match the exact host, origin, media type and ephemeral bearer. Only fixed operations are available. Credential fields are write-only, and login launches the official CLI. The dashboard shows chat text and task reports to its owner. Keep dashboard links private. The Swift app reads only an atomically replaced runtime.json containing a PID, heartbeat and state. No heartbeat invokes a model.
+
+The listener persists stop state before normal planning. Task epoch changes invalidate pending commands. A stop closes approvals, marks queued chat turns blocked, cancels pending mailbox commands and rejects new dispatch. The Worker sends a persistent stop identifier with every subsequent exchange. Even if the cloud is unlocked before the Mac reconnects, a new identifier locks the Mac. While locked the Mac acknowledges skipped offers and returns a notice. Owners unlock each host separately. A revoked link denies access to imports and exchanges under the revoked credential. Rotation is a separate owner operation. Already dispatched network requests and a disconnected machine remain outside the stop guarantee.
+
+Cross-provider transfers require an explicit five-minute preview ticket bound to the source revision or delivered Mac notice. Confirmation consumes the ticket transactionally and routes a new conversation through normal provider and billing checks. Remote answers are drawn only from replies already delivered through the mailbox. Only the first excerpt is offered. Profile search and briefings use local data. Retention runs during activity and skips unfinished conversations. See [data handling](controls.md#data-and-troubleshooting).
+
+A before-call transaction reserves a request and estimated cost using serialized UTF-8 input bytes plus a framing allowance and the configured maximum output. A separate receipt records reported usage. Concurrent requests see unsettled reservations. Unpriced calls are refused when a daily ceiling is active. A failed or ambiguous call keeps its reservation until day rollover in RELAY_TZ. The estimate is a guardrail and has no knowledge of provider-side invoices, subscription overages or agent API charges.

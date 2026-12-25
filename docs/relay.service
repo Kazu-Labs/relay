@@ -1,0 +1,19 @@
+[Unit]
+Description=Relay personal Slack listener
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/relay
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/relay/dist/cli.js start
+UMask=0077
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=60
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

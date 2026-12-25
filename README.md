@@ -1,0 +1,171 @@
+<img src="ui/mark.svg" alt="" width="58">
+
+# Relay
+
+**Developer alpha · 0.5.0-alpha.1** &nbsp; [60-second tour](docs/media/relay-tour.mp4) · [Setup guide](docs/controls.md) · [Release status](docs/release.md) · [Roadmap](ROADMAP.md)
+
+**One Slack DM for Codex, Claude Code, OpenAI and Claude.** Choose whether to keep your Mac awake or let Cloudflare handle Slack while it sleeps.
+
+![Relay dashboard showing simulated tasks, project reviews and providers](docs/media/overview.png)
+
+### Try it without accounts
+
+Install Node 24.14+ and pnpm 11.25.0. From the source directory run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm relay dashboard --demo
+```
+
+Open the private link printed in your terminal. Inspect a review, search for “pricing” or try an emergency stop. This disposable dashboard uses simulated data. For the terminal experience run `pnpm demo`.
+
+### Connect your own workspace
+
+[Choose a mode and set up the menu bar](docs/modes.md) · [Dashboard setup and recovery](docs/controls.md)
+
+Use `pnpm relay dashboard --mode awake --open` on a Mac or select `--mode cloud` for a separate cloud-assisted profile. No hosted Relay account is required. Read the [security model](SECURITY.md) before connecting real projects.
+
+| Mode | Start | While your Mac sleeps |
+| --- | --- | --- |
+| Keep Mac awake | `pnpm relay start --mode awake` | Prevents idle sleep. Closing the lid can still disconnect Slack. |
+| Cloud-assisted | `pnpm relay start --mode cloud` | Cloudflare handles API chats and queues Mac work until reconnection. |
+
+Use `pnpm relay init --mode awake` or `pnpm relay init --mode cloud` for first setup. The cloud option requires a one-time Worker deployment and [its own Slack configuration](slack-cloud-manifest.yaml). Local Socket Mode remains the default. A private always-on host is still supported.
+
+[Set up the always-on listener, billing and imports](docs/conversations.md) · [Slack app manifest](slack-manifest.yaml)
+
+```text
+new Codex Roadmap | What should we ship first?
+new Claude Code Review | How would you test a failing webhook?
+continue Roadmap | Give me a two-week plan
+conversations
+```
+
+Reply in a Slack thread or use the conversation name or ID. Codex and Claude Code use official subscription logins by default. The optional `new ChatGPT` and `new Claude` commands use separately billed APIs. Relay can link native CLI sessions on their original host and import selected web chat text from exports. API conversations are independent of live ChatGPT and Claude website histories. A Mac-only request can wait in a private queue until the Mac reconnects.
+
+## Coding tasks
+
+> **You** · Have Claude review Ichinichi. Also ask Codex to investigate Hima Games without editing anything.<br>
+> **Relay** · Two tasks queued, each with a separate Git worktree.<br>
+> **You** · What needs my attention?<br>
+> **You, replying to the earlier Ichinichi report** · Make it shorter and keep the smaller type.
+
+Illustrative conversation. Relay remembers which session produced a report. Each reply targets a specific revision. Ambiguous decisions stay open. Accepting work never merges, publishes or deploys it.
+
+**Personal pilot · MIT · Node 24 · TypeScript · SQLite**<br>
+[Mac setup](docs/setup.md) · [How it works](docs/architecture.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Pilot checklist](CHECKLIST.md)
+
+## First five minutes
+
+From this checkout with Node 24.14+ and Git installed:
+
+```sh
+npm install -g pnpm@11.25.0
+pnpm install --frozen-lockfile
+pnpm build
+pnpm demo
+```
+
+The terminal demo uses simulated agents, real routing, real SQLite and separate history in .relay/demo for pnpm demo. No network, Slack or keys required. Try the following lines one at a time.
+
+```text
+new Claude Code Launch | Plan a launch
+continue Launch | Shorten the plan
+conversations
+Ask Claude to review Ichinichi
+Ask Codex to investigate Ridge Runner
+Looks good, go ahead.
+Go with B for Ichinichi. Pause Denwa.
+Ask Codex to review Hima and fail verification
+/restart
+status
+/exit
+```
+
+Ask for a **question** in two reviews to simulate blocked work. Include **disconnect** to simulate a lost session. Try “Have Codex improve Ridge Runner” for a write approval. Copy the exact approval command Relay prints. Restart the demo to continue a previous conversation or use a new RELAY_HOME for a fresh one.
+
+## Run real agents
+
+Use Docker Desktop in Linux container mode, then build the local toolchain and test it.
+
+```sh
+pnpm runner
+pnpm test:docker
+```
+
+Codex and Claude Code get an interactive command loop in an isolated project copy. They can inspect files, run scripts, see failures, change code and rerun tests. Your provider logins stay on the machine running the task. Relay independently runs the checks you register, including a real Playwright browser when configured. See the [execution guide](docs/execution.md) for permissions, offline dependencies and existing projects.
+
+## Connect your Mac
+
+Run from the checkout. The shell function below lasts for this terminal. The [setup guide](docs/setup.md) includes Slack, Keychain, billing, recovery, and launchd instructions.
+
+```sh
+export RELAY_CLI="$PWD/dist/cli.js"
+relay() { node "$RELAY_CLI" "$@"; }
+relay init
+relay login codex
+relay login claude
+# Configure ~/.relay/.env and Slack before continuing
+relay doctor
+relay project add "Hima Games" "$HOME/Code/hima" --alias Hima "Ridge Runner"
+relay project add Ichinichi "$HOME/Code/ichinichi" --agent claude --write --test "node --test"
+relay start
+```
+
+In a second terminal in the checkout run `node dist/cli.js pair`. Send only the displayed code in a private DM to the app. Start with **Ask Codex to review Hima Games, read-only.**
+
+### Who pays for each call?
+
+| Component | Default authentication | Reporting |
+| --- | --- | --- |
+| Chief of Staff | Dedicated OpenAI Responses API key | Input and output tokens, estimated cost at configured rates |
+| Codex | Official App Server with ChatGPT login | Login and available rate windows |
+| Claude Code | Official Claude Code CLI with Claude.ai login | Login and any limit events the CLI reports |
+| ChatGPT chat | Optional, separate OpenAI Responses API key | Calls, tokens, estimated cost |
+| Claude chat | Optional, separate Anthropic Messages API key | Calls, tokens, estimated cost |
+
+Configure [estimated daily spending limits](docs/controls.md#control-spending) with RELAY_DAILY_USD and RELAY_RATES. Use `relay usage` or ask “How much have we spent today?” Unknown quotas stay unknown. The default workers receive no API keys. A limit holds the task until you act. Check subscription overage settings with both providers before use. Relay cannot inspect invoices or guarantee how a provider bills a subscription.
+
+### From the phone
+
+| Send in the DM | Effect |
+| --- | --- |
+| briefing | Summarizes decisions, recent reviews, checks and quiet projects |
+| search pricing | Searches titles and stored messages in this profile |
+| continue the Codex session about pricing &#124; Revise the plan | Continues a unique match |
+| handoff C-12345678 to Claude &#124; Review this | Previews the paid destination and exact excerpt for confirmation |
+| emergency stop | Holds dispatch until manually unlocked |
+| What needs my attention? | Lists open reviews, questions and failures |
+| Pause Hima | Holds the project queue and requests active stops |
+| Resume Hima | Releases the queue. Resume paused tasks individually |
+| rules Ichinichi | Lists project rules |
+| rule add Ichinichi &#124; Keep the editor usable offline | Saves an owner instruction |
+| rule edit Ichinichi &#124; 1 Allow offline drafts | Revises rule 1 |
+| rule remove Ichinichi &#124; 1 | Removes rule 1 |
+| goal Ichinichi &#124; Ship private beta | Sets the current goal |
+| prioritize Ichinichi | Raises queue priority |
+| details R-12345678 | Shows report, evidence and elapsed time |
+| diff R-12345678 | Sends a short patch excerpt to Slack |
+| accept R-12345678 | Records acceptance and preserves evidence gaps |
+| reassign R-12345678 to Claude | Starts a separate task from the brief when Codex is at capacity |
+
+Use a real task ID. Decisions expire after 24 hours. Use a report thread or a task ID to remove ambiguity.
+
+### Review locally
+
+A writing turn requires both local write authorization through Projects or `--write` and approval of the task revision. The agent can run arbitrary offline commands in a staged copy. Relay imports validated text changes into its own worktree. Changes stay uncommitted under `~/.relay/work/R-…`. Export a reviewed patch after acceptance. Supply a new path and inspect the patch before applying it.
+
+```sh
+relay task show R-12345678
+relay task diff R-12345678
+relay task patch R-12345678 "$HOME/ichinichi.patch"
+git -C "$HOME/Code/ichinichi" apply --check "$HOME/ichinichi.patch"
+# Only after reviewing the patch and checking the destination
+git -C "$HOME/Code/ichinichi" apply "$HOME/ichinichi.patch"
+```
+
+## What the pilot can prove
+
+The offline suite exercises real SQLite, Git worktrees, patch export, both CLI protocols with local fixtures, mocked Slack delivery, simulated Mac disconnects, import fixtures and both API clients with mocked transports. Run `pnpm test:cloud` to bundle the Worker locally and exercise signed Slack events, alarm processing, text import and Mac reconnection with Miniflare. Outbound requests terminate at local fixtures. Live subscription dispatch, Slack workspace delivery, API billing and macOS operation require separate validation.
+
+The Docker suite tests read-only enforcement, real shell commands, a failing test followed by a fix, and passing and failing Chromium assertions. Provider messages are simulated. Command success describes the registered command, and browser evidence describes one desktop viewport. Review the code and the tests before applying anything. Use a trusted, non-sensitive test repo first.

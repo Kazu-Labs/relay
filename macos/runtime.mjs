@@ -1,0 +1,81 @@
+// Always stage from a fresh directory. Never ship development credentials or a CLI login.
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+export function runtime(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const file of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "LICENSE",
+    "README.md",
+    ".env.example",
+    "slack-manifest.yaml",
+    "slack-cloud-manifest.yaml",
+  ])
+    copyFileSync(file, join(dir, file));
+  mkdirSync(join(dir, "dist"));
+  for (const file of readdirSync("src"))
+    if (/^[a-z-]+\.ts$/.test(file)) {
+      const js = file.replace(/\.ts$/, ".js");
+      copyFileSync(join("dist", js), join(dir, "dist", js));
+    }
+  for (const [folder, files] of Object.entries({
+    ui: ["index.html", "app.js", "style.css", "mark.svg"],
+    docs: [
+      "modes.md",
+      "setup.md",
+      "conversations.md",
+      "execution.md",
+      "architecture.md",
+      "controls.md",
+    ],
+    runner: ["bridge.mjs", "browser.mjs", "Dockerfile", "package.json", "package-lock.json"],
+  })) {
+    mkdirSync(join(dir, folder));
+    for (const file of files) copyFileSync(join(folder, file), join(dir, folder, file));
+  }
+  execFileSync(
+    "pnpm",
+    ["install", "--prod", "--ignore-scripts", "--no-optional", "--frozen-lockfile"],
+    { cwd: dir, stdio: "inherit" },
+  );
+  // Remove package manager metadata containing build paths and unnecessary executable shims.
+  for (const file of [".bin", ".modules.yaml", ".pnpm-workspace-state-v1.json", ".pnpm/lock.yaml"])
+    rmSync(join(dir, "node_modules", file), { force: true, recursive: true });
+  const smoke = mkdtempSync(join(tmpdir(), "relay-smoke-"));
+  try {
+    const opts = {
+      cwd: dir,
+      env: { PATH: process.env.PATH, HOME: smoke, RELAY_HOME: smoke },
+      encoding: "utf8",
+    };
+    const output = execFileSync(process.execPath, ["dist/cli.js", "demo"], {
+      ...opts,
+      input: "new Codex Smoke | Hello\n/exit\n",
+    });
+    if (!output.includes("OFFLINE DEMO") || !output.includes("Queued."))
+      throw Error("Packaged CLI smoke test failed");
+    execFileSync(process.execPath, ["dist/cli.js", "init"], opts);
+    execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", "import '@anthropic-ai/claude-agent-sdk';"],
+      opts,
+    );
+  } finally {
+    rmSync(smoke, { recursive: true, force: true });
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const temp = mkdtempSync(join(tmpdir(), "relay-stage-"));
+  try {
+    runtime(temp);
+    console.log("Packaged dependency tree passed offline smoke tests.");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
