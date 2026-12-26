@@ -2,7 +2,7 @@ import { App, LogLevel, SocketModeReceiver } from "@slack/bolt";
 import { day } from "./auth.js";
 import { deliverable } from "./drafts.js";
 import { briefing } from "./history.js";
-import { bindHome, cards, chatChoices, decisionButtons, homeBlocks } from "./home.js";
+import { bindHome, cards, chatChoices, decisionButtons, homeBlocks, refreshHome } from "./home.js";
 import { current, describe } from "./state.js";
 import { errorText, key, type Owner, type Ref, type Store, ref as tRef } from "./store.js";
 import { voice } from "./voice.js";
@@ -155,6 +155,7 @@ export function digest(db: Store, now: number) {
       }
     });
   }
+  if (db.meta("updates") === "essential") return;
   for (const [label, at] of [
     ["Morning", process.env.RELAY_MORNING ?? "09:00"],
     ["Evening", process.env.RELAY_EVENING ?? "18:00"],
@@ -176,6 +177,7 @@ export async function flush(db: Store, app: App) {
   const channel = owner.channel;
   const now = Date.now();
   digest(db, now);
+  void refreshHome(db, app, now).catch(() => {});
   const { quiet } = clock(now);
   const notices = db.all("notice");
   for (const n of notices) {

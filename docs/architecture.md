@@ -99,7 +99,7 @@ A Finder launch starts a loopback-only dashboard with a random session capabilit
 
 The app bundles Node, npm and lockfiles. The private installer stages npm ci with lifecycle scripts disabled, runs only the pinned official Claude native installer, verifies client versions and promotes the completed directory. Agent processes use the existing allowlisted environments. The provider CLIs own browser callbacks and session persistence. Login stdout and stderr are discarded. Login success still requires the independent provider authentication check at dispatch. Slack credential probes use fixed HTTPS endpoints and reject redirects. The transient socket URL is discarded. The actual listener and one-use owner challenge establish DM delivery. Listener and dashboard lifetimes remain separate.
 
-Practice setup creates a new Git repository in the local profile. It cannot grant permissions to a preexisting project. It registers the same approval, review, test and browser policy used by ordinary projects. No command is queued by the wizard. The owner must send and approve the task in Slack.
+Practice setup creates a new Git repository in the local profile. It cannot grant permissions to a preexisting project. It registers the same approval, review, test and browser policy used by ordinary projects. The wizard can queue a draft for the paired DM. Only the owner can request and approve execution from Slack.
 
 ## Private Slack Home and task decisions
 
@@ -121,7 +121,7 @@ Withdrawal and confirmation serialize through the same SQLite transaction bounda
 
 The listener checks for queued work older than 30 minutes and outstanding decisions older than four hours. It schedules at most one automatic reminder per minute and once per task state and revision. It skips paused projects, review children and undelivered notices. Owners can mute automatic reminders or request a one-hour reminder on a current decision. Routine delivery respects quiet hours and drops superseded reminders. No model is involved.
 
-The Mac wizard allows one verified login for chat. The practice workflow needs two. The Finder picker returns a folder path for inspection. Registration requires a separate user action and starts read-only. The Swift menu app uses SMAppService for opt-in login startup independently of resuming the last listener mode.
+The Mac wizard allows one verified login for chat. Practice uses one available worker or a writer and independent reviewer when both are available. The Finder picker returns a folder path for inspection. Registration requires a separate user action and starts read-only. The Swift menu app uses SMAppService for opt-in login startup independently of resuming the last listener mode.
 
 ## Context, setup and daily decisions
 
@@ -140,3 +140,13 @@ The scanner inspects committed paths and manifests. The optional public clone is
 GitHub draft publication records the exact PR, head and tree. A deployment requires local opt-in, accepted work, passing registered checks, the expected PR head and the exact reviewed tree at the merged branch tip. A five-minute confirmation binds the target SHA, repository, environment, task fingerprint, project version and most recent environment deployment. Relay rechecks them before consuming the confirmation and writing an uncertain state in one transaction. It then requests deployment. Only a status check can show success. Rollback is a separate deployment of the prior observed successful SHA, with a separate confirmation. GitHub remains responsible for merge and environment protection. No remote action is retried on ambiguous delivery.
 
 The Swift menu can restart a crashed listener it launched with bounded delays of 5, 20 and 60 seconds. Recovery never replays uncertain commands. A clean stop writes a final stopped heartbeat. Optional Sparkle integration is restricted to signed builds with a configured HTTPS appcast, public signing key and increasing build number. The cross-built preview has no updater.
+
+### Personal setup and review protocol
+
+Slack OAuth v2 is optional. Each authenticated dashboard owns one pending ten-minute installation. The public HTTPS return accepts a constrained code and state and can redirect only to the loopback finish route. The dashboard binds a random 256-bit state to its ephemeral port and consumes it before exchange. The exchange uses the original redirect URL, verifies the Slack app ID, scopes, bot identity and Socket Mode connection, and rechecks local setup eligibility before saving. Form secrets remain in process memory during setup. Operator-provided environment values remain in the private profile. Never collect a coding agent's OAuth token.
+
+Project discovery is opt-in and bounded. It scans directory names and Git markers without running project commands. Only enrollment grants access. Versioned preferences can require approval for interactive read-only work. Updates can omit session receipts or both receipts and scheduled briefings. Task results, safety decisions and separately controlled reminders remain available.
+
+Local phrase matching runs before model routing. A single exact project match can resume one paused personal subscription task through the normal state machine. Partial matches only show context. Thread receipts, project selection expiry, ambiguous choices, stale revisions and recovery state remain authoritative. Slack Home refreshes after activity for ten minutes following owner interaction, at most once every ten seconds automatically. Manual refresh remains available.
+
+The private dashboard checks the current project version, task revision, epoch, session and decision expiry before accepting or requesting changes. Accepting an implementation requires independent automated checks and any configured reviewer. Human criteria are displayed separately. The dashboard displays the worker's billing mode and the latest Chief evaluation estimate when metered. Routing charges remain in daily totals. A change request creates a fresh approval in the original session. Version comparisons use local fingerprint-checked patches and saved test outcomes. Legacy checkpoints without recorded checks cannot establish a winner. Restoring a previous checkpoint always creates a separate review copy.

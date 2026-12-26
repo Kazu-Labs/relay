@@ -259,10 +259,11 @@ export class Worker {
             db.put("task", t.id, t);
             db.put("command", id, { ...db.get("command", id)!, status: "ack", session });
             db.log("ack", t.id, { id, session, turn });
-            db.notify(
-              `${label(t)} · ${t.revision > 1 ? "Original session confirmed." : "Session opened."}`,
-              { routine: true, ref: ref(t) },
-            );
+            if (!["essential", "summary"].includes(db.meta<string>("updates") ?? ""))
+              db.notify(
+                `${label(t)} · ${t.revision > 1 ? "Original session confirmed." : "Session opened."}`,
+                { routine: true, ref: ref(t) },
+              );
           }),
       });
       closed = true;
@@ -314,6 +315,8 @@ export class Worker {
         check();
         db.put("task", t.id, t);
       });
+      t.cost = result.cost;
+      t.evaluationCost = undefined;
       let review = "";
       if (
         !this.demo &&
@@ -373,6 +376,14 @@ export class Worker {
             : "",
           t.files.length ? `Files · ${t.files.slice(0, 6).join(", ")}` : "",
           evidence(t).slice(0, 850),
+          t.mode === "subscription"
+            ? "Subscription worker · no API fallback"
+            : t.cost != null
+              ? `Estimated worker cost $${t.cost.toFixed(5)}`
+              : "Worker cost unknown",
+          t.evaluationCost != null
+            ? `Chief evaluation ~$${t.evaluationCost.toFixed(5)} · see usage for daily totals`
+            : "",
           t.evidence.some((e) => e.artifact)
             ? `See screenshots in Tasks on your Mac. To share in Slack, enable private uploads and send visuals ${key(t)}.`
             : "",

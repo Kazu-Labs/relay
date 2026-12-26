@@ -17,11 +17,14 @@ import { budget, chatConfig, mode, usage } from "./auth.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
 import { clonePublic, discover, enroll } from "./discovery.js";
 import { draftFeed, prepareDraft, reopenDraft, sendDraft, withdrawDraft } from "./drafts.js";
+import { findProjects, preferences, resultAction, reviewReady, suggest } from "./experience.js";
+
 import { bindGitHub } from "./github.js";
 import { briefing, forget, search, transcript } from "./history.js";
 import { metrics, privacy } from "./intelligence.js";
 import { editNote, listMemory, removeMemory } from "./memory.js";
 import { cloudTransport, initMode, modes } from "./modes.js";
+import { oauthConfigured, SlackInstall } from "./oauth.js";
 import {
   buildRunner,
   chooseFolder,
@@ -39,7 +42,7 @@ import { halt, permissions, unlock } from "./safety.js";
 import { imageId, runnerImage } from "./sandbox.js";
 import { doctor } from "./service.js";
 import { type Binding, releaseFor } from "./shipping.js";
-import { move } from "./state.js";
+import { automaticChecks, move } from "./state.js";
 import { errorText, key, redact, type Store, uid } from "./store.js";
 import { register } from "./workspace.js";
 
@@ -69,12 +72,35 @@ export function snapshot(db: Store, demo = false) {
         : selected === "cloud" && Date.now() - (c?.at || 0) > 45000
           ? "stale"
           : (c?.state ?? "starting");
-  const tasks = db
-    .all("task")
+  const versions = new Map<string, number>();
+  for (const c of db.all("checkpoint")) versions.set(c.task, (versions.get(c.task) ?? 0) + 1);
+  const allTasks = db.all("task");
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  const tasks = allTasks
     .sort((a, b) => b.updated - a.updated)
     .map((t) => ({
       id: t.id,
       agent: t.agent,
+      key: key(t),
+      mode: t.mode,
+      cost: t.cost,
+      evaluationCost: t.evaluationCost,
+      files: t.files.map((f) => redact(f)),
+      write: t.write,
+      canChange:
+        !!t.session && t.write && !t.reviewOf && !t.automation && t.mode === "subscription",
+      ready: reviewReady(db, t),
+      manual: t.evidence
+        .filter((e, i) => e.verdict === "unverified" && t.criteria[i] === e.check)
+        .map((e) => e.check),
+      reviewChecks:
+        t.reviewedBy && byId.has(t.reviewedBy)
+          ? automaticChecks(byId.get(t.reviewedBy)!)
+              .filter((e) => e.verdict !== "passed")
+              .map((e) => `${e.verdict} · ${e.check}`)
+          : undefined,
+      reviewReport: t.reviewedBy ? byId.get(t.reviewedBy)?.report : undefined,
+      versions: versions.get(t.id) ?? 0,
       project: t.project,
       state: t.state,
       at: t.updated,
@@ -83,11 +109,22 @@ export function snapshot(db: Store, demo = false) {
       release: releaseFor(db, t.id),
       visuals: t.evidence.some((e) => e.artifact),
       revision: t.revision,
-      checks: t.evidence.map((e) => `${e.verdict} · ${e.check}`),
+      checks: automaticChecks(t).map((e) => `${e.verdict} · ${e.check}`),
       reviewer: t.reviewer,
       reviewOf: t.reviewOf?.id,
       reviewedBy: t.reviewedBy,
       approval: t.state === "approval" ? key(t) : undefined,
+      switchAgent:
+        t.state === "capacity" &&
+        !t.reviewOf &&
+        !t.automation &&
+        !t.reviewer &&
+        t.mode === "subscription" &&
+        mode(t.agent === "codex" ? "claude" : "codex") === "subscription"
+          ? t.agent === "codex"
+            ? "claude"
+            : "codex"
+          : undefined,
     }));
   const providers = ["codex", "claude", "chatgpt", "anthropic", "chief"].map((id) => {
     if (id === "codex" || id === "claude") {
@@ -117,6 +154,11 @@ export function snapshot(db: Store, demo = false) {
   const notices = db.all("notice");
   return {
     selected,
+    preferences: {
+      updates: db.meta("updates") ?? "all",
+      inspection: db.meta("approve-inspection") ? "approve" : "direct",
+      stamp: db.meta("preferences-at") ?? 0,
+    },
     demo,
     alive,
     link,
@@ -129,18 +171,34 @@ export function snapshot(db: Store, demo = false) {
     providers,
     projects: db
       .all("project")
-      .map(({ id, name, writes, paused, branch, agent, goal: pGoal, aliases, updated }) => ({
-        id,
-        name,
-        goal: pGoal,
-        aliases,
-        updated,
-        github: db.meta<Binding>(`github:${id}`),
-        writes,
-        paused,
-        branch,
-        agent,
-      })),
+      .map(
+        ({
+          id,
+          name,
+          writes,
+          paused,
+          branch,
+          agent,
+          goal: pGoal,
+          aliases,
+          priority,
+          standards,
+          updated,
+        }) => ({
+          id,
+          name,
+          goal: pGoal,
+          priority,
+          standards,
+          aliases,
+          updated,
+          github: db.meta<Binding>(`github:${id}`),
+          writes,
+          paused,
+          branch,
+          agent,
+        }),
+      ),
     memories: listMemory(db),
     schedules: db.all("schedule").reverse(),
     checkpoints: db.all("checkpoint").reverse().slice(0, 30),
@@ -162,6 +220,7 @@ export function snapshot(db: Store, demo = false) {
     platform: process.platform,
     onboarding: !demo && !!db.meta("onboarding"),
     personal: personal(),
+    oauthReady: !demo && oauthConfigured(),
     slackSaved: !!(process.env.SLACK_APP_TOKEN && process.env.SLACK_BOT_TOKEN),
     practice: !!db.meta("practice"),
     quiet: {
@@ -181,6 +240,7 @@ export function revoke(db: Store) {
 const fields = z.enum([
   "RELAY_GITHUB_TOKEN",
   "RELAY_SLACK_SCREENSHOTS",
+  "RELAY_TZ",
   "RELAY_QUIET_FROM",
   "RELAY_QUIET_UNTIL",
   "RELAY_MORNING",
@@ -244,6 +304,13 @@ function settings(db: Store, input: unknown) {
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
     )
       throw Error("Use a valid 24-hour time.");
+    if (name === "RELAY_TZ") {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: value });
+      } catch {
+        throw Error("Use a valid time zone.");
+      }
+    }
     if (name === "RELAY_RATES") {
       let rates: Record<string, [number, number]>;
       try {
@@ -504,6 +571,9 @@ async function operation(
         id: z.string(),
         updated: z.coerce.number(),
         goal: z.string().trim().max(300),
+        standards: z.string().trim().max(300).optional(),
+        priority: z.coerce.number().int().min(0).max(99999).optional(),
+        agent: z.enum(["codex", "claude"]).optional(),
         aliases: z.string().max(200),
       })
       .parse(input);
@@ -512,6 +582,7 @@ async function operation(
       .map((x) => x.trim())
       .filter(Boolean);
     if (
+      redact(v.standards ?? "") !== (v.standards ?? "") ||
       redact(v.goal + v.aliases) !== v.goal + v.aliases ||
       aliases.some((a) => !/^[-\w ]{2,48}$/.test(a))
     )
@@ -532,6 +603,9 @@ async function operation(
       db.put("project", v.id, {
         ...project,
         goal: v.goal,
+        standards: v.standards ?? project.standards,
+        priority: v.priority ?? project.priority,
+        agent: v.agent ?? project.agent,
         aliases,
         updated: Math.max(Date.now(), project.updated + 1),
       });
@@ -556,6 +630,10 @@ async function operation(
   }
   if (action === "withdrawDraft") return withdrawDraft(db, input);
   if (action === "reopenDraft") return reopenDraft(db, input);
+  if (action === "preferences") return preferences(db, input);
+  if (action === "resultAction") return resultAction(db, input);
+  if (action === "findProjects") return findProjects(input);
+  if (action === "suggest") return suggest(db, input);
   if (action === "prepareDraft") return prepareDraft(db, input);
   if (action === "sendDraft") return sendDraft(db, input);
   if (action === "readChecks") return readChecks(db, input);
@@ -638,6 +716,19 @@ export async function dashboard(db: Store, demo = false, open = false) {
     : {};
   const secret = randomBytes(32).toString("hex");
   let origin = "";
+  const install = new SlackInstall();
+  function installAllowed() {
+    return (
+      !demo &&
+      process.platform === "darwin" &&
+      personal() &&
+      !running(db) &&
+      !db.meta("owner") &&
+      !db.meta("halt") &&
+      !db.meta("revoked") &&
+      !db.meta("link-owner")
+    );
+  }
   const server = createServer(async (req, res) => {
     const end = (status: number, body: string | Buffer, type = "text/plain") => {
       res.writeHead(status, {
@@ -653,6 +744,17 @@ export async function dashboard(db: Store, demo = false, open = false) {
     };
     if (`http://${req.headers.host}` !== origin) return end(403, "Denied");
     if (req.method === "GET") {
+      if (req.url?.startsWith("/slack/finish?")) {
+        try {
+          if (!installAllowed()) throw Error();
+          const { tokens } = await install.finish(new URL(req.url, origin).searchParams);
+          if (!installAllowed()) throw Error();
+          settings(db, { selected: process.env.RELAY_MODE || "awake", values: tokens });
+          return end(200, "Slack connected. Return to Relay to start the listener.");
+        } catch {
+          return end(400, "Slack connection failed or expired. Return to Relay and try again.");
+        }
+      }
       if (demo && req.url?.startsWith("/tour/")) {
         const name = req.url.slice(6) || "index.html";
         if (name === "workspace.js")
@@ -701,6 +803,15 @@ export async function dashboard(db: Store, demo = false, open = false) {
       timer.refresh();
       const abort = new AbortController();
       res.once("close", () => abort.abort());
+      if (action === "wizard.oauth") {
+        if (!installAllowed())
+          throw Error("Use an unlocked, unpaired personal Mac profile and stop the listener.");
+        return end(
+          200,
+          JSON.stringify(install.begin(input, Number(new URL(origin).port))),
+          "application/json",
+        );
+      }
       const result = await operation(db, z.string().parse(action), input, demo, abort.signal);
       end(200, JSON.stringify(result), "application/json");
     } catch (e) {

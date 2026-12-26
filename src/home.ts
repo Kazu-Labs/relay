@@ -4,9 +4,10 @@ import { routeChat } from "./chat-core.js";
 import { readOnly } from "./chief.js";
 import { focus, priorities } from "./desk.js";
 import { decideDraft } from "./drafts.js";
+import { suggest } from "./experience.js";
 import { checksPassed, make, rankAgents, reviewed, safe } from "./flows.js";
 import { type Binding, releaseFor } from "./shipping.js";
-import { describe, details } from "./state.js";
+import { automaticChecks, describe, details } from "./state.js";
 import {
   type Agent,
   errorText,
@@ -86,6 +87,12 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
       ),
   );
   const active = tasks.filter((t) => !needs.includes(t));
+  const working = active.filter((t) => t.state !== "paused"),
+    paused = active.filter((t) => t.state === "paused");
+  const completed = db
+    .all("task")
+    .filter((t) => t.state === "accepted" && !t.reviewOf)
+    .sort((a, b) => b.updated - a.updated);
   const chats = db.all("conversation").sort((a, b) => b.updated - a.updated);
   const releases = db
     .all("task")
@@ -100,7 +107,15 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
   const pages = Math.max(
     1,
     Math.ceil(
-      Math.max(needs.length, active.length, projects.length, chats.length, releases.length) / 5,
+      Math.max(
+        completed.length,
+        needs.length,
+        working.length,
+        paused.length,
+        projects.length,
+        chats.length,
+        releases.length,
+      ) / 5,
     ),
   );
   const index = Math.max(0, Math.min(page, pages - 1));
@@ -132,16 +147,25 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
         t.reviewer && t.state === "review" && !reviewed(db, t)
           ? "Review pending"
           : (labels[t.state] ?? t.state);
+      const checks = automaticChecks(t);
+      const progress =
+        t.state === "running"
+          ? ` · ${t.turn ? "session confirmed" : "starting"} · ${Math.max(0, Math.floor((Date.now() - t.updated) / 60000))}m since update`
+          : ["accepted", "review"].includes(t.state)
+            ? ` · ${t.files.length} files · ${checks.length ? `${checks.filter((e) => e.verdict === "passed").length}/${checks.length} passed` : "no automated checks"}${t.evidence.some((e) => e.artifact) ? " · screenshots" : ""}${releaseFor(db, t.id)?.url ? " · preview" : ""}`
+            : "";
       blocks.push(
         row(
-          `${title} · ${state} · ${agentName(t.agent)}\n${short(desc)}`,
+          `${title} · ${state} · ${agentName(t.agent)}${progress}\n${short(desc)}`,
           button("show", "View in DM", key(t)),
         ),
       );
     }
   };
   group("Needs you", needs);
-  group("Other work", active);
+  group("Working now", working);
+  group("Paused", paused);
+  group("Completed", completed);
   if (!tasks.length) blocks.push(row("No open tasks. Start a chat or choose a project below."));
   if (slice(chats).length) blocks.push(header("Recent chats"));
   for (const c of slice(chats)) {
@@ -241,6 +265,7 @@ type Ticket = {
   expires: number;
   epoch?: string;
   projects: Record<string, number>;
+  approval?: boolean;
 };
 export function compose(
   db: Store,
@@ -285,11 +310,27 @@ export function compose(
     owner,
     expires: Date.now() + 600000,
     epoch: db.meta("halt-epoch"),
+    approval: !!db.meta("approve-inspection"),
     projects: Object.fromEntries(projects.map((p) => [p.id, p.updated])),
   };
   db.put("meta", `form:${nonce}`, ticket);
   const blocks: types.KnownBlock[] = [];
   if (kind === "task") {
+    if (project && prompt) {
+      try {
+        const p = projects[0];
+        const choice = suggest(db, { project, updated: p.updated, prompt });
+        blocks.push(
+          row(
+            `Suggested · ${agentName(choice.agent)} · ${choice.scope === "team" ? "propose changes + independent review" : choice.scope === "write" ? "propose changes" : "read only"} · ${p.execution?.tests.length ?? 0} configured test commands · ${p.execution?.browser ? "Chromium screenshots" : "no browser check"}. Select the access you want below.`,
+          ),
+        );
+      } catch {
+        blocks.push(
+          row("No recommendation. Check subscription logins and capacity before starting."),
+        );
+      }
+    }
     blocks.push(
       select(
         "project",
@@ -322,7 +363,9 @@ export function compose(
     field("prompt", kind === "task" ? "What should the agent do?" : "Message", 1000, false, prompt),
     row(
       kind === "task"
-        ? "Read-only tasks start on submission. Writes and sharing with the second reviewer require approval in Messages. Uses subscriptions."
+        ? db.meta("approve-inspection")
+          ? "Read-only tasks and writes require approval in Messages. Uses subscriptions."
+          : "Read-only tasks start on submission. Writes and sharing with the second reviewer require approval in Messages. Uses subscriptions."
         : "Uses your subscription. No project access. Replies arrive in Messages.",
     ),
   );
@@ -353,6 +396,7 @@ export function submit(
       ticket.owner.team !== team ||
       ticket.owner.user !== user ||
       ticket.expires <= Date.now() ||
+      (ticket.kind === "task" && ticket.approval && !db.meta("approve-inspection")) ||
       db.meta("halt") ||
       db.meta("halt-epoch") !== ticket.epoch
     )
@@ -411,12 +455,37 @@ export function submit(
   });
 }
 
+type ViewedHome = { page: number; until: number; next: number; seq: number };
+function latest(db: Store) {
+  return Number(db.db.prepare("SELECT MAX(seq) AS n FROM events").get()?.n ?? 0);
+}
+// Refresh only a recently opened native tab, on new events. Slack messages
+// and scheduled background work must never depend on a successful view update.
+export async function refreshHome(db: Store, app: App, now: number) {
+  const watch = db.meta<ViewedHome>("viewed-home");
+  const owner = db.meta<Owner>("owner");
+  if (!watch || !owner || db.meta("revoked") || watch.until <= now || watch.next > now) return;
+  const seq = latest(db);
+  if (watch.seq === seq) return;
+  db.put("meta", "viewed-home", { ...watch, seq, next: now + 10000 });
+  await app.client.views.publish({
+    user_id: owner.user,
+    view: { type: "home", blocks: homeBlocks(db, watch.page) },
+  });
+}
 export function bindHome(app: App, db: Store) {
-  const publish = (user: string, page = 0) =>
-    app.client.views.publish({
+  const publish = (user: string, page = 0) => {
+    db.put("meta", "viewed-home", {
+      page,
+      until: Date.now() + 600000,
+      next: Date.now() + 10000,
+      seq: latest(db),
+    });
+    return app.client.views.publish({
       user_id: user,
       view: { type: "home", blocks: homeBlocks(db, page) },
     });
+  };
   app.event("app_home_opened", async ({ event, body }) => {
     if (event.tab === "home" && ownerFor(db, body.team_id, event.user)) await publish(event.user);
   });
@@ -556,8 +625,21 @@ export function bindHome(app: App, db: Store) {
         );
       } else if (name === "show") {
         const t = db.get("task", value.split(":")[0]);
-        if (t && key(t) === value) db.notify(details(t), { ref: ref(t) });
-        else db.notify("That task changed. Refresh Home or send “home”.");
+        if (t && key(t) === value) {
+          const release = releaseFor(db, t.id);
+          db.notify(
+            [
+              details(t),
+              release?.url ? `Verified preview · ${release.url}` : "",
+              t.evidence.some((e) => e.artifact)
+                ? "Open Tasks on your Mac to compare screenshots."
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            { ref: ref(t) },
+          );
+        } else db.notify("That task changed. Refresh Home or send “home”.");
       } else if (name === "resume") {
         const c = db.get("conversation", value);
         if (!c) return db.notify("That conversation is no longer available.");
@@ -765,7 +847,9 @@ export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
       actions(
         button(
           "startTask",
-          n.launch.scope === "inspect" ? "Start read-only task" : "Request approval",
+          n.launch.scope === "inspect" && !db.meta("approve-inspection")
+            ? "Start read-only task"
+            : "Request approval",
           n.id,
         ),
         button("dismissTask", "Dismiss", n.id),

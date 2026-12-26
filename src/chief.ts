@@ -21,6 +21,7 @@ async function think<T extends z.ZodObject>(
   parameters: T,
   instructions: string,
   data: unknown,
+  evaluationTask?: Task,
 ) {
   const { key } = chatConfig("chief");
   const input = redact(JSON.stringify(data));
@@ -43,8 +44,8 @@ async function think<T extends z.ZodObject>(
     tool_choice: { type: "function", name },
     max_output_tokens: 2600,
   });
-  if (response.usage)
-    meter(
+  if (response.usage) {
+    const cost = meter(
       db,
       model,
       response.usage.input_tokens,
@@ -53,6 +54,8 @@ async function think<T extends z.ZodObject>(
       date,
       receipt,
     );
+    if (evaluationTask) evaluationTask.evaluationCost = cost;
+  }
   const call = response.output.find((o) => o.type === "function_call");
   if (!call || call.name !== name || response.status !== "completed")
     throw Error("No valid proposal");
@@ -139,6 +142,7 @@ export async function evaluate(db: Store, t: Task, summary: string) {
       files: t.files,
       evidence: t.evidence.map(({ check, verdict }) => ({ check, verdict })),
     },
+    t,
   );
   return redact(r.recommendation).slice(0, 500);
 }

@@ -15,6 +15,7 @@ import { Journal, type Message, type Notice, type Owner, redact, type Sql } from
 import { exchange, request as exchangeSchema, identity, routeMac } from "./mailbox.js";
 import { memoryControl } from "./memory.js";
 import { halt, safetyControl } from "./safety.js";
+import { slackReturn } from "./slack-return.js";
 
 export type Bindings = {
   HUB: DurableObjectNamespace;
@@ -62,6 +63,8 @@ function ok() {
 export default {
   async fetch(req: Request, env: Bindings) {
     const path = new URL(req.url).pathname;
+    if (req.method === "GET" && path === "/slack/oauth/return")
+      return slackReturn(new URL(req.url));
     if (req.method !== "POST" || !["/slack/events", "/exchange", "/import"].includes(path))
       return new Response(null, { status: 404 });
     if (!/^T[A-Z0-9]+:[UW][A-Z0-9]+$/.test(env.RELAY_SLACK_OWNER) || !env.SLACK_BOT_TOKEN)
@@ -182,6 +185,8 @@ export function routeCloud(db: Journal, m: Message) {
     return notify(
       [
         "Relay · cloud-assisted",
+        last && Date.now() - last < 45000 ? "Mac recently connected" : "Mac offline or unknown",
+        "While away, check the queue or browse chats here. Subscription work waits for your Mac. Paid chats require explicit configuration and selection.",
         `Last Mac contact · ${last ? new Date(last).toISOString() : "never"}`,
         `${queued} waiting for your Mac. Local work runs after reconnection.`,
         "For projects send “mac status”. To start a subscription chat send “new Codex Ideas | Plan a launch”.",
@@ -191,6 +196,12 @@ export function routeCloud(db: Journal, m: Message) {
     );
   }
   if (memoryControl(db, m, true)) return;
+  if (
+    /^(?:how(?:['’]s| is) everything going|how are (?:all )?(?:my |the )?projects (?:going|doing)|what should i do next|(?:actually,? )?make it simpler|which version was better|compare versions|(?:keep working on|continue work on|let['’]s work on) .+)[.!?]*$/i.test(
+      text,
+    )
+  )
+    return mac(text);
   if (
     /^(?:build|implement|have) .+\b(?:claude|codex)\b.+\b(?:codex|claude)\b.+review\b/i.test(text)
   )

@@ -8,6 +8,7 @@ export type Project = {
   branch: string;
   agent: Agent;
   goal: string;
+  standards?: string;
   priority: number;
   paused: boolean;
   writes: boolean;
@@ -70,6 +71,7 @@ export type Task = {
   files: string[];
   evidence: Evidence[];
   cost?: number;
+  evaluationCost?: number;
   fingerprint?: string;
   elapsed: number;
   corrections: number;
@@ -96,6 +98,7 @@ export type Notice = {
     head: string;
     agent: Agent;
     scope: "inspect" | "write" | "team";
+    approval?: boolean;
     prompt: string;
     recipient: string;
     expires: number;

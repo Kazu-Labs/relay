@@ -567,7 +567,11 @@ export async function handle(db: Store, m: Message, demo = false) {
     db.tx(() => {
       if (db.meta(`done:${m.id}`) || db.meta("halt")) return true;
       try {
-        if (desk(db, m)) {
+        if (
+          desk(db, m, (t, text) =>
+            route(db, m, { text, action: "follow", criteria: [text], readOnly: false }, ref(t)),
+          )
+        ) {
           db.put("meta", `done:${m.id}`, true);
           return true;
         }

@@ -341,3 +341,15 @@ it("reuses an expired brief only with the original subscription agents and curre
   db.put("project", "pine", { ...db.get("project", "pine")!, writes: false });
   expect(() => reopenDraft(db, v.request)).toThrow(/disabled/);
 });
+
+it("cannot turn an existing request for approval into a direct read-only start", async () => {
+  db.put("meta", "approve-inspection", true);
+  const d = { ...draft(), scope: "inspect" };
+  sendDraft(db, d);
+  const { mock, postMessage } = app();
+  await flush(db, mock);
+  expect(JSON.stringify(postMessage.mock.calls)).toContain("Request approval");
+  db.put("meta", "approve-inspection", false);
+  expect(() => decide(d.request)).toThrow(/expired/);
+  expect(db.all("task")).toEqual([]);
+});

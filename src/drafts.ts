@@ -51,6 +51,10 @@ export function prepareDraft(db: Store, input: unknown) {
     epoch: db.meta<string>("halt-epoch") ?? "",
     recipient: target,
     writes: p.writes,
+    tests: p.execution?.tests.length ?? 0,
+    browser: !!p.execution?.browser,
+    visual: !!p.execution?.visual,
+    approval: !!db.meta("approve-inspection"),
     agents: agents
       .sort((a, b) => Number(!!b.ready) - Number(!!a.ready))
       .map(({ agent, ready, limited }) => ({ agent, ready: !!ready, limited })),
@@ -60,6 +64,7 @@ function validate(db: Store, d: Draft) {
   const p = projectFor(db, d.project);
   if (
     d.closed ||
+    (d.scope === "inspect" && d.approval && !db.meta("approve-inspection")) ||
     d.expires <= Date.now() ||
     d.epoch !== (db.meta("halt-epoch") ?? "") ||
     d.recipient !== recipient(db)
@@ -85,7 +90,11 @@ export function sendDraft(db: Store, input: unknown) {
   return db.tx(() => {
     if (db.get("notice", request))
       throw Error("Draft already queued. Check Slack before sending another.");
-    const draft = { ...fields, expires: Date.now() + 600000 };
+    const draft = {
+      ...fields,
+      approval: !!db.meta("approve-inspection"),
+      expires: Date.now() + 600000,
+    };
     const { p, reviewer } = validate(db, draft);
     const remote = draft.recipient.startsWith("mac:");
     const connection = db.meta<{ state: string; at: number }>("connection");
@@ -101,8 +110,9 @@ export function sendDraft(db: Store, input: unknown) {
       `${label(draft.agent)}${reviewer ? ` → ${label(reviewer)}` : ""} · Subscription · ${draft.scope === "inspect" ? "Read only" : "Propose changes"}`,
       "",
       draft.prompt,
+      `Verification · ${p.execution?.tests.length ?? 0} configured test command(s) · ${p.execution?.browser ? "Chromium screenshots" : "no browser check"}`,
       "",
-      draft.scope === "inspect"
+      draft.scope === "inspect" && !db.meta("approve-inspection")
         ? "Starting uses your subscription."
         : "The next step requests approval. No work starts until you approve.",
       "Expires in 10 minutes.",

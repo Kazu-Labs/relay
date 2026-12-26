@@ -10,7 +10,7 @@
 
 ### From your phone
 
-After pairing, send **home** in your Slack DM or open **Apps → Relay → Home**. The local listener shows decisions first, followed by other work, recent chats and projects.
+After pairing, send **home** in your Slack DM or open **Apps → Relay → Home**. The local listener shows decisions first, followed by active work, completed results, recent chats and projects. When you open the native Home tab, Relay refreshes it on activity for ten minutes.
 
 - **New chat** starts a Codex or Claude Code conversation without project access. Choose **Continue** to reopen one and reply in the thread. Try “Continue what we discussed yesterday” if you forgot its name.
 - **New task** starts with read-only access. To change code, choose **Propose changes** or add an independent reviewer. Read and approve the plan in Messages.
@@ -20,12 +20,16 @@ Opening Home and looking up chats use no model allowance. New forms use subscrip
 
 ### A day with Relay
 
-In the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Choose [**Draft task**](docs/mac-wizard.md#start-a-task-from-your-mac) to send a preview to your Slack DM. Start a read-only task there, request approval for changes, or dismiss it. [Track delivery](docs/mac-wizard.md#track-or-withdraw-a-slack-draft) or withdraw an unstarted request in **Tasks → Slack drafts**.
+Try **Overview → Diagnose and repair** to check sign-ins, Slack and Docker. **Setup → Personal preferences** controls notifications and optional extra approval.\n\nIn the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Use **Find repositories** to scan a parent folder. Choose [**Draft task**](docs/mac-wizard.md#start-a-task-from-your-mac) to send a preview to your Slack DM. Try **Suggest workflow** before sending to choose a subscription and access level. Start a read-only task there, request approval for changes, or dismiss it. [Track delivery](docs/mac-wizard.md#track-or-withdraw-a-slack-draft) or withdraw an unstarted request in **Tasks → Slack drafts**.
 
 Open **Context** to give the project a short alias such as *website*. Then try these messages in your paired Slack DM.
 
 | Send | What happens |
 | --- | --- |
+| How’s everything going? | Shows open work and recent outcomes across projects, followed by the next decisions. |
+| Keep working on the website | Resumes one matching paused subscription task or asks which task you mean. |
+| Actually, make it simpler | Prepares a revision for a matching result. Review the new approval before the writer runs. |
+| Which version was better? | Compares recorded checks for the last two saved changes and explains when the evidence is inconclusive. |
 | Let’s work on my website | Shows recent work, project goals and a subscription recommendation. Pick a project if several match. |
 | Remember that we prefer simple backgrounds | Saves a private project note. Use Memory on the Mac to edit or share it. |
 | Fix the heading | With an active project, opens a draft to review before sending. Changes still need approval. |

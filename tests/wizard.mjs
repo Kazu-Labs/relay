@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dashboard, snapshot } from "../dist/control.js";
 import { decideDraft, prepareDraft, sendDraft } from "../dist/drafts.js";
+import { collaborate } from "../dist/flows.js";
+import { move } from "../dist/state.js";
 import { Store } from "../dist/store.js";
 import { git } from "../dist/workspace.js";
 import { chromium } from "../runner/node_modules/playwright-core/index.mjs";
@@ -73,6 +75,23 @@ await page.route("**/control", (route) => {
       runner = true;
       json = { git: true, docker: true, online: true, runner };
       break;
+    case "prepareDraft":
+      assert.equal(input, "playground");
+      json = { request: "first", project: "playground" };
+      break;
+    case "sendDraft":
+      assert.equal(input.scope, "team");
+      assert.equal(input.agent, "claude");
+      info.drafts = [
+        {
+          id: "first",
+          project: "playground",
+          state: "posted",
+          open: true,
+          url: "https://app.slack.com/client/T1/D1",
+        },
+      ];
+      break;
     case "wizard.practice":
       info.practice = true;
       break;
@@ -131,6 +150,9 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     /^team playground claude then codex/,
   );
+  await click("sendPractice");
+  await page.getByText("Follow your first task").waitFor();
+  await shot("first-draft");
   await click("finish");
   await page.getByRole("button", { name: "Overview", exact: true }).waitFor();
   await page.getByText(/Idle sleep prevention/).waitFor();
@@ -149,6 +171,10 @@ try {
     await page.unrouteAll();
     await page.goto(prefs.url);
     await page.locator("#settings").waitFor();
+    await page.selectOption("#preferences [name=updates]", "summary");
+    await page.click("#preferences button");
+    await page.getByText(/Preferences saved for future/).waitFor();
+    assert.equal(clean.meta("updates"), "summary");
     await page.getByText("Quiet hours and briefings").click();
     await page.fill("[name=RELAY_QUIET_FROM]", "20:15");
     await page.locator("#settings button.primary").click();
@@ -173,6 +199,9 @@ try {
     await button("Projects");
     await page.fill("#project [name=name]", "Website");
     await page.fill("#project [name=path]", repo);
+    await button("Find repositories");
+    await button("Select");
+    await page.fill("#project [name=name]", "Website");
     await button("Review setup");
     await page.getByText(/Static HTML/).waitFor();
     assert.equal(await page.inputValue("#enroll [name=tests]"), "node --test");
@@ -183,8 +212,12 @@ try {
     assert.equal(clean.get("project", "website").writes, false);
     assert.equal(clean.get("project", "website").execution.visual, true);
     await page.fill("[name=aliases]", "portfolio");
+    await page.fill("#projectInfo [name=standards]", "Readable contrast");
+    await page.fill("#projectInfo [name=priority]", "3");
     await button("Save context");
     await page.locator("dialog").waitFor({ state: "hidden" });
+    assert.equal(clean.get("project", "website").priority, 3);
+    assert.equal(clean.get("project", "website").standards, "Readable contrast");
     assert.deepEqual(clean.get("project", "website").aliases, ["portfolio"]);
     await button("GitHub");
     await page.fill("#binding [name=name]", "test/site");
@@ -234,6 +267,13 @@ try {
     assert.equal(await page.inputValue("#sendDraft [name=scope]"), "inspect");
     assert.equal(await page.locator("#sendDraft [name=scope] option").count(), 1);
     await page.fill("#sendDraft textarea", "Review the mobile layout and suggest one improvement.");
+    clean.put("meta", "health-codex-subscription", { at: Date.now(), state: "login verified" });
+    await button("Suggest workflow");
+    await page
+      .locator("#suggestion")
+      .getByText(/No API fallback/)
+      .waitFor();
+    assert.equal(await page.inputValue("#sendDraft [name=scope]"), "inspect");
     await shot("task-draft");
     await button("Close");
     assert.equal(clean.all("notice").length, 0);
@@ -305,6 +345,36 @@ try {
     await button("View task");
     await page.getByText(/Approve in Slack only after review/).waitFor();
     await button("Close");
+    clean.tx(() => {
+      const task = clean.all("task")[0];
+      move(clean, task, "queued");
+      move(clean, task, "running");
+      task.session = "synthetic";
+      task.report = "The mobile navigation now fits the available width.";
+      task.evidence = [
+        { check: task.criteria[0], verdict: "unverified" },
+        { check: "Command · node --test", verdict: "passed" },
+      ];
+      move(clean, task, "review");
+      collaborate(clean, task, true);
+      const child = clean.get("task", task.reviewedBy);
+      move(clean, child, "running");
+      child.report = "Checked keyboard navigation and the phone layout.";
+      child.evidence = [{ check: "Command · node --test", verdict: "passed" }];
+      move(clean, child, "review");
+    });
+    await page
+      .locator(".draftRow")
+      .getByText("Ready to review", { exact: true })
+      .waitFor({ timeout: 12000 });
+    await button("View task");
+    await page.getByRole("button", { name: "Accept", exact: true }).waitFor();
+    await shot("result");
+    await button("Request changes");
+    await page.fill("#resultAction textarea", "Make the text shorter");
+    await page.click("#resultAction button");
+    await page.getByText(/Changes requested/).waitFor();
+    assert.equal(clean.all("task")[0].revision, 2);
     await button("Memory");
     await page.fill("#newNote [name=text]", "First preference");
     await button("Save privately");

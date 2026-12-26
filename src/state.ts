@@ -92,7 +92,8 @@ export function queue(db: Store, t: Task) {
   if (t.mode && mode(t.agent) !== t.mode)
     throw Error("Billing mode changed. Restore original mode.");
   t.mode = mode(t.agent);
-  move(db, t, t.write || t.mode === "api" ? "approval" : "queued");
+  const extra = db.meta("approve-inspection") && !t.automation && !t.reviewOf;
+  move(db, t, extra || t.write || t.mode === "api" ? "approval" : "queued");
 }
 export function stop(db: Store, t: Task, target: "paused" | "canceled") {
   if (t.state === "running") {
@@ -141,8 +142,16 @@ export function details(t: Task) {
     t.files.join(", "),
     evidence(t),
     ...t.evidence.filter((e) => e.detail).map((e) => e.detail?.slice(-400)),
+    t.mode === "subscription"
+      ? "Subscription worker · no API fallback"
+      : t.cost != null
+        ? `Estimated worker cost $${t.cost.toFixed(4)}`
+        : "Worker cost unavailable",
     `${Math.round(t.elapsed / 1000)}s elapsed`,
   ]
     .filter(Boolean)
     .join("\n");
 }
+
+export const automaticChecks = (t: Task) =>
+  t.evidence.filter((e, i) => e.verdict !== "unverified" || t.criteria[i] !== e.check);

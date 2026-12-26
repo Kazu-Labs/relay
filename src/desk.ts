@@ -1,5 +1,5 @@
 import { day, mode } from "./auth.js";
-import { restore } from "./checkpoints.js";
+import { compareVersions, restore } from "./checkpoints.js";
 import { rankAgents, reviewed } from "./flows.js";
 import { briefing } from "./history.js";
 import { memoryControl } from "./memory.js";
@@ -99,7 +99,7 @@ type RestoreTicket = {
   epoch?: string;
   expires: number;
 };
-export function desk(db: Store, m: Message) {
+export function desk(db: Store, m: Message, follow?: (t: Task, text: string) => void) {
   if (m.ref || (m.thread && !db.meta(`ts:${m.thread}`))) return false;
   const s = m.text.trim().replace(/[.!?]+$/, "");
   const pinned = m.thread ? db.meta<Ref>(`ts:${m.thread}`) : undefined;
@@ -107,8 +107,25 @@ export function desk(db: Store, m: Message) {
     db.notify(text, { thread: m.thread });
     return true;
   };
+  if (
+    !m.thread &&
+    /^(?:how(?:['’]s| is) everything going|how are (?:all )?(?:my |the )?projects (?:going|doing)|give me (?:an? )?overview)$/i.test(
+      s,
+    )
+  ) {
+    const items = db.all("project").sort((a, b) => b.priority - a.priority);
+    const tasks = db.all("task");
+    const rows = items.map((p) => {
+      const work = tasks.filter((t) => t.project === p.id).sort((a, b) => b.updated - a.updated);
+      const active = work.filter((t) => !["accepted", "canceled"].includes(t.state));
+      const last = active[0] || work[0];
+      return `${p.name} · ${p.paused ? "paused" : `${active.length} open`}${last ? ` · ${last.state} — ${(last.question || last.report || last.brief.at(-1) || "").slice(0, 80)}` : ""}`;
+    });
+    for (let i = 0; i < rows.length; i += 10) say(rows.slice(i, i + 10).join("\n"));
+    return say(plan(db));
+  }
   const intent =
-    /^(?:let['’]s work on|open project|switch to|catch me up on|what['’]s happening (?:with|on)) (?:my |the )?(.+)$/i.exec(
+    /^(?:keep working on|continue work on|let['’]s work on|open project|switch to|catch me up on|what['’]s happening (?:with|on)) (?:my |the )?(.+)$/i.exec(
       s,
     );
   if (intent && !m.thread) {
@@ -120,7 +137,30 @@ export function desk(db: Store, m: Message) {
     const list = exact.length
       ? exact
       : all.filter((p) => [p.id, p.name, ...p.aliases].some((a) => a.toLowerCase().includes(q)));
-    if (list.length === 1) focus(db, list[0]);
+    if (list.length === 1 && /^(keep working|continue work)/i.test(s)) {
+      const p = list[0];
+      const open = db
+        .all("task")
+        .filter(
+          (t) => t.project === p.id && !t.reviewOf && !["canceled", "accepted"].includes(t.state),
+        );
+      if (p.paused || !open.length) focus(db, p);
+      else if (open.length === 1) {
+        const t = open[0];
+        if (
+          exact.length === 1 &&
+          follow &&
+          t.state === "paused" &&
+          t.mode === "subscription" &&
+          !t.automation
+        )
+          follow(t, `resume ${t.id}`);
+        else db.notify(details(t), { ref: ref(t) });
+      } else
+        db.notify("Which task should I continue? Open one and reply in its thread.", {
+          taskChoices: open.slice(0, 6).map(key),
+        });
+    } else if (list.length === 1) focus(db, list[0]);
     else {
       db.put("meta", "current-project", null);
       db.notify(
@@ -158,7 +198,9 @@ export function desk(db: Store, m: Message) {
   }
   if (
     !m.thread &&
-    /^(?:plan my day|what should i (?:focus on|prioriti[sz]e)(?: today)?|today['’]s plan)$/i.test(s)
+    /^(?:what should i do next(?: today)?|plan my day|what should i (?:focus on|prioriti[sz]e)(?: today)?|today['’]s plan)$/i.test(
+      s,
+    )
   ) {
     db.notify(plan(db), { digest: "Plan" });
     return true;
@@ -234,7 +276,15 @@ export function desk(db: Store, m: Message) {
     /^(?:actually,? )?(?:go with|restore|show me|use) (?:the )?(first|previous|original|last|second) (?:version|revision)$/i.exec(
       s,
     );
-  if (!opinion && !version) return false;
+  const compare =
+    /^(?:which (?:version|revision) (?:was|is) better|compare (?:the )?(?:last two )?(?:versions|revisions))$/i.test(
+      s,
+    );
+  const simplify =
+    /^(?:actually,? )?(?:please )?(?:make (?:it|that|this) simpler|simplify (?:it|that|this))$/i.test(
+      s,
+    );
+  if (!opinion && !version && !compare && !simplify) return false;
   if (pinned && !task) return say("This report changed. Open the latest report in Home.");
   const candidates = db
     .all("task")
@@ -244,7 +294,9 @@ export function desk(db: Store, m: Message) {
         t.write &&
         (!project || project === t.project) &&
         (!task || t.id === task.id) &&
-        (version ? db.all("checkpoint").some((c) => c.task === t.id) : t.state === "review"),
+        (version || compare
+          ? db.all("checkpoint").some((c) => c.task === t.id)
+          : t.state === "review"),
     );
   if (candidates.length !== 1) {
     db.notify(
@@ -256,6 +308,13 @@ export function desk(db: Store, m: Message) {
     return true;
   }
   const t = candidates[0];
+  if (compare) return say(compareVersions(db, t.id));
+  if (simplify && follow) {
+    if (t.automation || t.mode !== "subscription")
+      return say("Open the task and review the active permissions and billing mode first.");
+    follow(t, "Make it simpler");
+    return true;
+  }
   if (opinion) {
     const other = opinion[1].toLowerCase() === "codex" ? "codex" : "claude";
     if (t.agent === other)

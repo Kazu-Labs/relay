@@ -30,6 +30,7 @@
     "test:ui": "node tests/dashboard.mjs && node tests/wizard.mjs && node tests/tour.mjs",
     "test:runtime": "node macos/runtime.mjs",
     "mac:package": "pnpm build && node macos/build.mjs --portable",
+    "mac:preflight": "node macos/build.mjs --preflight",
     "mac:release": "pnpm build && node macos/build.mjs --release",
     "release:source": "node scripts/source.mjs",
     "test:evaluation": "vitest run src/workflows.test.ts src/integrations.test.ts src/protocol.test.ts"

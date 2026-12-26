@@ -220,6 +220,7 @@ export function meter(
   const price = priceFor(model);
   const usd = price ? (input * price[0] + output * price[1]) / 1e6 : undefined;
   db.log(kind, date, { model, input, output, usd, receipt });
+  return usd;
 }
 function totals(db: Store, kind: string, label: string) {
   const rows = db.db

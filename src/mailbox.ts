@@ -67,7 +67,7 @@ export function routeMac(db: Store, m: Message, enabled = process.env.RELAY_MAC_
     const last = db.meta<number>("link-last");
     const pending = db.all("mail").filter((x) => x.state === "pending");
     return say(
-      `Mac last connected · ${last ? new Date(last).toISOString() : "never"}\nPending · ${pending.map((x) => x.id).join(", ") || "none"}`,
+      `Mac last connected · ${last && Date.now() - last < 45000 ? "recent" : "offline or unknown"} · ${last ? new Date(last).toISOString() : "never"}\nPending · ${pending.map((x) => x.id).join(", ") || "none"}\nMac work waits up to 24h. This host can answer queue requests and run only its own configured services. No automatic provider switch.`,
     );
   }
   if (/^unqueue\s+/i.test(text)) {
@@ -118,10 +118,13 @@ export function exchange(db: Store, value: unknown, enabled = process.env.RELAY_
         "SELECT value FROM records WHERE kind='mail' AND json_extract(value,'$.state')='pending' ORDER BY rowid",
       )
       .all();
+    let resumed = 0;
     for (const row of pending) {
       const mail: Mail = JSON.parse(String(row.value));
-      if (req.ack.includes(mail.id) && db.meta(`offered:${mail.id}`)) mail.state = "delivered";
-      else if (now - mail.received > 86400000) {
+      if (req.ack.includes(mail.id) && db.meta(`offered:${mail.id}`)) {
+        if (now - mail.received >= 45000) resumed++;
+        mail.state = "delivered";
+      } else if (now - mail.received > 86400000) {
         mail.state = "expired";
         db.notify(
           `Mac request ${mail.id} expired without confirmed delivery. Check Mac status before resending.`,
@@ -133,6 +136,11 @@ export function exchange(db: Store, value: unknown, enabled = process.env.RELAY_
       }
       if (mail.state !== "pending") db.put("mail", mail.id, mail);
     }
+    if (resumed)
+      db.notify(
+        `Your Mac is back online. It received ${resumed} waiting request(s). Send “mac status” to check progress.`,
+        { remote: true },
+      );
     return {
       owner: req.owner,
       ...(receipts ? { receipts } : {}),

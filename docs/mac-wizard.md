@@ -16,13 +16,21 @@
 - **Pair your private DM** by starting the listener and sending the one-use code alone in **Slack → Apps → Relay → Messages** within ten minutes. Send `usage` to verify the connection. Pairing confirms that this DM reaches your Mac. Seeing a connected socket alone does not confirm delivery.
 - **First task** lets you finish with chat, or prepare real coding work. Approve Apple’s Git installation if prompted. If Docker Desktop is missing, use **Get Docker**, finish Docker’s installer and open Docker Desktop. Once the engine is ready, choose **Check again → Build runner → Create Playground**. Relay builds the Docker image locally, creates a new Git project, and registers the tests. Building can take several minutes. Nothing is sent to a model by setup.
 
+## Optional Slack OAuth
+
+The two-token path works without a public server. For a private app you manage, **Connect with Slack** can replace copying the bot token. Slack still requires an app-level token with `connections:write` for Socket Mode.
+
+1. Use your own HTTPS deployment of the Relay Worker return route. Register its exact `https://your-host/slack/oauth/return` address under **OAuth & Permissions → Redirect URLs**. Keep Socket Mode on. This return endpoint only forwards the browser to your Mac and works independently of the cloud mailbox. Disable query logging on this path and keep token rotation off for this profile.
+2. In the unpaired wizard, enter the app token. Expand **Use Slack OAuth**, then enter your private Slack app’s client ID, client secret and return URL locally. Alternatively, preconfigure `SLACK_APP_TOKEN`, `RELAY_SLACK_CLIENT_ID`, `RELAY_SLACK_CLIENT_SECRET` and `RELAY_SLACK_REDIRECT_URI` in the private profile for a single connect button. Keep the secret out of the distributed app.
+3. Click **Connect with Slack**. Approve in the same Mac browser and return to the wizard. If the browser blocks a pop-up, use the continuation link. The return expires after ten minutes. Only after verification does Relay save the two Slack tokens. Start the listener and pair your DM.
+
 ## Start in Slack
 
 Send **home** in the paired DM. Choose **New chat**, pick your signed-in agent and ask it to plan your week. Open **Home → Continue** and reply in the thread to follow up. Opening the workspace is free. Sending a prompt uses your subscription.
 
 If you already have a Socket Mode app, keep your pairing. Stop the old listener and open the updated app before sending **home**. To enable the native tab, open [your Slack app](https://api.slack.com/apps), enable **App Home → Home Tab** and add **app_home_opened** under **Event Subscriptions → Subscribe to bot events**. Keep **message.im** and **Interactivity** enabled. Save and reopen Home.
 
-For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and select **Review setup**. You can also use **From public GitHub** to clone a trusted repository. Review the suggested commands. For a browser test, enter visible text you expect and optionally a CSS selector to click. Leave the text empty to skip the browser test. Click **Add read-only**. Prepare the Docker runner before starting project work.
+For a folder of repositories, choose **Projects → Find repositories**. Select a parent folder or enter its path. Relay checks at most two levels, skips hidden and dependency directories, and returns up to 30 choices. Selecting one fills in the form. For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and select **Review setup**. You can also use **From public GitHub** to clone a trusted repository. Review the suggested commands. For a browser test, enter visible text you expect and optionally a CSS selector to click. Leave the text empty to skip the browser test. Click **Add read-only**. Prepare the Docker runner before starting project work.
 
 Choose **Checks** beside a project. Confirm the branch and commit, then click **Run checks**. Each command gets its own offline copy. Uncommitted edits and local dependencies stay on your Mac. Expand a result for details. For a site, open **Browser verification**, enter its start command, port and expected text, then run again. If you see a missing dependency, check what is installed in your runner. If you see *unverified*, confirm that your command found tests. The Playground starts with a deliberately broken button, so its checks should fail before the first fix.
 
@@ -31,7 +39,7 @@ Choose **Checks** beside a project. Confirm the branch and commit, then click **
 ## Start a task from your Mac
 
 1. Start Relay and pair Slack. Choose **Projects → Draft task** beside your repository. You can also choose **Draft task** after running saved checks. Relay suggests a review when they pass or an investigation when they don't. The suggestion is local and editable.
-2. Review the commit and describe the outcome you want. Choose Codex or Claude Code. Start with **Read only**. For changes, enable **Allow proposals** on the project first. **Changes + review** makes the selected agent the writer and the other agent the reviewer.
+2. Review the commit and describe the outcome you want. **Suggest workflow** uses recent subscription checks, workload and task wording. Check the proposed writer, reviewer, access, test count and browser coverage. You can change them before sending. Choose Codex or Claude Code. Start with **Read only**. For changes, enable **Allow proposals** on the project first. **Changes + review** makes the selected agent the writer and the other agent the reviewer.
 3. Choose **Send draft to Slack → Open Slack DM**. Slack receives the project name, short commit ID, request, agent and access level. Files, paths, check output and screenshots are excluded from the draft. Keep sensitive details out of the request.
 4. Within ten minutes, choose **Start read-only task** or **Dismiss**. For changes, choose **Request approval** and review the separate approval before any work starts. In cloud-assisted mode, use the exact `mac start draft` or `mac dismiss draft` command shown in the DM while the Mac is connected.
 
@@ -61,9 +69,17 @@ Send “Plan my day” to see the next decisions, “Have Claude double-check th
 
 ## Try the two-agent practice task
 
-Use **Copy task** and paste into the paired main DM. Inspect the request and choose **Approve**. Claude Code changes the broken Start button. Relay runs Node tests and checks that clicking the button in Chromium produces Ready. Codex receives a separate read-only copy for review if the checks pass. Inspect both reports, the diff and individual check results before accepting. Acceptance leaves your main checkout unchanged.
+Choose **Send draft to Slack**, then **Request approval** in your DM. You can also use **Copy task** for a pair. One available subscription can practice without a reviewer. With both verified, the practice workflow includes an independent review. Inspect the request and choose **Approve**. Claude Code changes the broken Start button. Relay runs Node tests and checks that clicking the button in Chromium produces Ready. Codex receives a separate read-only copy for review if the checks pass. Inspect both reports, the diff and individual check results before accepting. Acceptance leaves your main checkout unchanged.
 
 For conversation only, send `new Codex Ideas | Suggest three weekend trips` or `new Claude Code Ideas2 | Compare train and bus travel`. Both use subscription allowance.
+
+## Review and adjust
+
+- In **Tasks**, open the result. Inspect the report, independent reviewer, automated checks and outstanding requirements. Use **View diff**, **Compare screenshots** or an available trusted HTTPS preview. **Accept** records a local decision. **Request changes** prepares a fresh approval for the same writer session.
+- For two saved versions, **Compare versions** opens both patches and shows the recorded results. **Undo to separate copy** restores the preceding checkpoint in a new worktree. Verify that copy independently. This leaves your current result, main branch and any deployment untouched.
+- In **Projects → Context**, set the preferred worker, priority, goal and design standards. Clear the text and set priority to zero to remove those preferences. Design standards go to project agents. Use **Memory** for notes that should stay private.
+- **Setup → Personal preferences** controls session notifications, automatic briefings and extra approval for read-only work. Choose All updates and Start when requested to restore defaults. Adjust quiet hours and time zone separately. Existing schedules and previously approved team reviews retain their permissions.
+- **Overview → Diagnose and repair** checks sign-in, Slack status and local tooling. For capacity limits, check the associated task. Wait or use the explicit pause, resume or eligible reassignment command in Slack. Reassignment creates a new task and preserves the earlier session history.
 
 ## Return or stop
 

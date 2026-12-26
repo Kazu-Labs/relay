@@ -13,7 +13,8 @@ import { runtime } from "./runtime.mjs";
 
 if (process.platform !== "darwin")
   throw Error("Build Relay.app on a Mac with Xcode command line tools");
-const release = process.argv.includes("--release");
+const preflight = process.argv.includes("--preflight");
+const release = preflight || process.argv.includes("--release");
 const portable = release || process.argv.includes("--portable");
 const identity = process.env.RELAY_APPLE_IDENTITY;
 const profile = process.env.RELAY_NOTARY_PROFILE;
@@ -42,6 +43,34 @@ if (framework || feed || publicKey) {
     );
   const source = resolve(framework, "Sparkle.framework");
   execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", source]);
+}
+if (release) {
+  if (
+    !process.env.RELAY_NODE_LICENSE ||
+    !readFileSync(process.env.RELAY_NODE_LICENSE, "utf8").includes("Permission is hereby granted")
+  )
+    throw Error("Provide the matching official Node license.");
+  const identities = execFileSync(
+    "/usr/bin/security",
+    ["find-identity", "-v", "-p", "codesigning"],
+    { encoding: "utf8" },
+  );
+  if (!identities.includes(`"${identity}"`))
+    throw Error("Developer ID signing identity unavailable in Keychain.");
+  for (const tool of ["swiftc", "notarytool", "stapler"])
+    execFileSync("/usr/bin/xcrun", ["--find", tool]);
+  if (framework) {
+    const bin = resolve(framework, "bin");
+    execFileSync(resolve(bin, "generate_appcast"), ["--help"]);
+    const stored = execFileSync(resolve(bin, "generate_keys"), ["-p"], { encoding: "utf8" }).trim();
+    if (stored !== publicKey) throw Error("Sparkle signing key mismatch.");
+  }
+}
+if (preflight) {
+  console.log(
+    "Local signing prerequisites found. Notary credentials and Apple acceptance are checked during release.",
+  );
+  process.exit(0);
 }
 const stage = portable ? mkdtempSync(resolve("dist", "stage-")) : resolve("dist");
 const app = resolve(stage, "Relay.app");
@@ -171,6 +200,22 @@ if (portable) {
       "--verbose",
       disk,
     );
+  }
+  if (release && framework) {
+    const dir = mkdtempSync(resolve("dist", `feed-${arch}-`));
+    copyFileSync(disk, resolve(dir, name));
+    const base = new URL(".", feed);
+    run(resolve(framework, "bin", "generate_appcast"), "--download-url-prefix", base.href, dir);
+    const xml = readFileSync(resolve(dir, "appcast.xml"), "utf8");
+    if (
+      !xml.includes("sparkle:edSignature=") ||
+      !xml.includes(new URL(name, base).href) ||
+      !xml.includes(`<sparkle:version>${buildNumber}</sparkle:version>`)
+    )
+      throw Error("Missing signed update enclosure or incorrect build number.");
+    const filename = feed.split("/").at(-1);
+    if (filename !== "appcast.xml") writeFileSync(resolve(dir, filename), xml, { flag: "wx" });
+    console.log("Private staging feed", resolve(dir, filename));
   }
   const hash = createHash("sha256").update(readFileSync(disk)).digest("hex");
   writeFileSync(`${disk}.sha256`, `${hash}  ${name}\n`);

@@ -181,8 +181,132 @@ function reachability(d) {
   const title = fix ? "Check connection" : cloud ? "Mac worker connected" : "Slack connected";
   return box(
     title,
-    `<p>${escapeText(fix || sleeping)}</p>${fix ? act(d.locked ? "Open Safety" : "Open Setup", "nav", d.locked ? "Safety" : "Setup", "link") : cloud ? "" : "<small>Open Relay → Home in Slack or send <b>home</b> in Messages.</small>"}`,
+    `<p>${escapeText(fix || sleeping)}</p><small>Last connection event · ${d.contact ? when(d.contact) : "Unknown"}</small>${act("Diagnose and repair", "doctor", "", "link")}${fix ? act(d.locked ? "Open Safety" : "Open Setup", "nav", d.locked ? "Safety" : "Setup", "link") : cloud ? "" : "<small>Open Relay → Home in Slack or send <b>home</b> in Messages.</small>"}`,
   );
+}
+
+function preferenceBox() {
+  const p = data.preferences;
+  return box(
+    "Personal preferences",
+    `<form id="preferences"><input type="hidden" name="stamp" value="${p.stamp}">
+ <div class="fields"><label>Updates<select name="updates">${[
+   ["all", "All updates"],
+   ["summary", "Briefings and decisions"],
+   ["essential", "Results and decisions"],
+ ]
+   .map(([v, l]) => `<option value="${v}" ${p.updates === v ? "selected" : ""}>${l}</option>`)
+   .join("")}</select></label>
+ <label>New read-only tasks<select name="inspection"><option value="direct">Start when requested</option><option value="approve" ${p.inspection === "approve" ? "selected" : ""}>Ask for approval</option></select></label></div>
+ <small>Reminders are managed in Slack Home. Writes always need approval. Existing schedules and approved team reviews keep their permissions.</small>
+ <div class="line"><button>Save preferences</button></div></form>`,
+  );
+}
+async function diagnostics() {
+  modal(
+    "<h2>Checking connections…</h2><p>Verifying logins and the local runner. No task will start.</p>",
+  );
+  try {
+    const report = await api("doctor");
+    const checks = canGuide() ? await api("wizard.check") : null;
+    await refresh();
+    if (!$("dialog").open) return;
+    const fixes = [];
+    const add = (name, body, action = "") =>
+      fixes.push(
+        `<div class="row"><span class="grow"><b>${name}</b><small>${body}</small></span>${action}</div>`,
+      );
+    for (const [i, p] of data.providers.slice(0, 2).entries()) {
+      if (p.method !== "subscription") continue;
+      const id = i ? "claude" : "codex";
+      const waiting = data.tasks.filter((t) => t.agent === id && t.state === "capacity");
+      if (waiting.length || p.status === "capacity")
+        add(
+          p.label,
+          `Wait or explicitly reassign eligible work in Slack. ${escapeText(p.quota || "Reset time unknown.")}`,
+          waiting.length ? act("Review task", "detail", waiting[0].id) : "",
+        );
+      if (!["login verified", "capacity", "connected"].includes(p.status))
+        add(
+          p.label,
+          "Verify your subscription using official login.",
+          act("Reconnect", "login", id),
+        );
+    }
+    if (data.link !== "connected" || !data.paired)
+      add(
+        "Slack",
+        escapeText(data.link),
+        !data.alive && data.slackSaved
+          ? act("Start listener", "start")
+          : act("Open Setup", "nav", "Setup"),
+      );
+    if (checks) {
+      if (!checks.git)
+        add("Git", "Apple command line tools", act("Install Git", "wizard.open", "git"));
+      if (!checks.online)
+        add(
+          "Docker",
+          "Required for project checks",
+          checks.docker
+            ? act("Open Docker", "wizard.open", "docker")
+            : '<a href="https://docs.docker.com/desktop/setup/install/mac-install/" target="_blank" rel="noreferrer">Get Docker</a>',
+        );
+      else if (!checks.runner)
+        add(
+          "Test runner",
+          "Build the local test and browser image.",
+          act("Build runner", "wizard.build"),
+        );
+    }
+    modal(
+      `<h2>Connection check</h2>${fixes.join("")}<pre>${escapeText(report)}</pre><p>${data.selected === "cloud" ? "Send mac queue in Slack to check your worker." : data.selected === "awake" ? "Keep this Mac connected with the lid open." : "Sleep interrupts Slack delivery. Turn on Keep Mac awake in Setup."}</p>${act("Check again", "doctor")}`,
+    );
+  } catch (e) {
+    modal(`<p role="alert">${escapeText(e.message)}</p>`);
+  }
+}
+function taskResult(t) {
+  const project = data.projects.find((p) => p.id === t.project);
+  const current = `${t.key}|${project?.updated}`;
+  const cost =
+    t.mode === "subscription"
+      ? "Subscription worker · no API fallback"
+      : t.cost != null
+        ? `Estimated worker cost $${t.cost.toFixed(4)}`
+        : data.demo
+          ? "Simulated"
+          : "Worker cost unavailable";
+  const review = t.state === "review" && !t.reviewOf && !data.demo;
+  const buttons = [];
+  if (!data.demo && t.files.length && ["review", "accepted"].includes(t.state))
+    buttons.push(act("View diff", "patch", current));
+  if (t.visuals) buttons.push(act("Compare screenshots", "visuals", t.id));
+  if (t.release?.url?.startsWith("https://"))
+    buttons.push(
+      `<a target="_blank" rel="noopener noreferrer" href="${escapeText(t.release.url)}">Open preview ↗</a>`,
+    );
+  if (!data.demo && t.versions >= 2 && ["review", "accepted"].includes(t.state))
+    buttons.push(
+      act("Compare versions", "compare", current),
+      act("Undo to separate copy", "undo", current),
+    );
+  if (review && t.ready) buttons.push(act("Accept", "accept", current, "primary"));
+  if (review && t.canChange) buttons.push(act("Request changes", "changes", current));
+  const outstanding = t.checks.filter((c) => !c.startsWith("passed"));
+  return modal(`${heading(escapeText(t.label), escapeText(`${project?.name || t.project} · ${t.id} · r${t.revision} · ${t.state}`))}
+ <small>${escapeText(t.agent)} · ${cost}${t.evaluationCost != null ? ` · Chief evaluation ~$${t.evaluationCost.toFixed(5)}` : ""} · Send “usage” for daily totals</small>
+ ${t.detail ? `<pre>${escapeText(t.detail)}</pre>` : ""}
+ ${t.files.length ? `<details><summary>${t.files.length} changed files</summary><pre>${escapeText(t.files.join("\n"))}</pre></details>` : ""}
+ ${t.reviewOf ? `<p>Independent review of ${escapeText(t.reviewOf)}</p>` : t.reviewer ? `<h3>Independent review · ${escapeText(t.reviewer)}</h3><pre>${escapeText(t.reviewReport || "Pending")}</pre>` : ""}
+ ${t.reviewChecks?.length ? `<pre>${escapeText(t.reviewChecks.join("\n"))}</pre>` : ""}
+ ${t.manual.length ? `<h3>Check against your request</h3><p>${escapeText(t.manual.join(" · "))}</p>` : ""}
+ ${t.checks.length ? `<h3>${t.checks.length - outstanding.length} of ${t.checks.length} ${t.checks.length === 1 ? "check" : "checks"} passed</h3>${t.checks.map((c) => `<div class="row">${badge(c.split(" · ")[0])}<span>${escapeText(c.split(" · ").slice(1).join(" · "))}</span></div>`).join("")}` : "<p>No checks recorded.</p>"}
+ ${t.approval ? `<pre>Approve in Slack only after review · approve ${escapeText(t.approval)}</pre>` : ""}
+ ${t.state === "capacity" ? `<p>Session preserved. Wait, pause or resume in Slack. Only standalone tasks can switch providers.</p><pre>${escapeText(`pause ${t.id}\nresume ${t.id}${t.switchAgent ? `\nreassign ${t.id} to ${t.switchAgent}` : ""}`)}</pre>` : ""}
+ ${t.release ? `<p>${escapeText(t.release.repo)} · PR #${t.release.pr} · ${escapeText(t.release.state)}</p>` : ""}
+ ${review && !t.ready ? "<p>Check outstanding results and reviewer status in Slack before accepting.</p>" : ""}
+ <div class="line">${buttons.join("")}</div>`);
 }
 
 function setup() {
@@ -196,6 +320,7 @@ function setup() {
       ? '<div class="banner">Offline demo · account and file changes are disabled.</div>'
       : "") +
     (canGuide() ? act("Open setup wizard", "guide", "", "primary") : "") +
+    (data.demo ? "" : preferenceBox()) +
     '<form id="settings">' +
     box(
       "1. Choose where to run",
@@ -209,7 +334,7 @@ function setup() {
     ) +
     box(
       "3. Set optional API access",
-      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>GitHub and private Slack uploads</summary>${field("RELAY_GITHUB_TOKEN", "Dedicated GitHub token", "", "password")}<label>Allow screenshot and recording uploads<select name="RELAY_SLACK_SCREENSHOTS"><option value="">Keep current setting</option><option value="0">Off</option><option value="1">Allow confirmed uploads</option></select></label><small>Slack needs files:write. Each upload requires your action in Messages. Configure a repository under Projects.</small></details><details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
+      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>GitHub and private Slack uploads</summary>${field("RELAY_GITHUB_TOKEN", "Dedicated GitHub token", "", "password")}<label>Allow screenshot and recording uploads<select name="RELAY_SLACK_SCREENSHOTS"><option value="">Keep current setting</option><option value="0">Off</option><option value="1">Allow confirmed uploads</option></select></label><small>Slack needs files:write. Each upload requires your action in Messages. Configure a repository under Projects.</small></details><details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Time zone<input name="RELAY_TZ" value="${escapeText(data.quiet.zone)}"></label><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
     ) +
     "</form>" +
     box(
@@ -361,7 +486,7 @@ function render() {
     Chats: () =>
       `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
-      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : (p.paused ? "" : act("Draft task", "draftTask", p.id, "primary")) + act("Checks", "checks", p.id) + act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
+      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : (p.paused ? "" : act("Draft task", "draftTask", p.id, "primary")) + act("Checks", "checks", p.id) + act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button type="button" data-action="scan">Find repositories</button><button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
     Memory: memoryPage,
     Workflows: workflowsPage,
     Activity: () =>
@@ -447,7 +572,7 @@ async function draftTask(id, options = {}) {
     <label>Subscription<select name="agent">${d.agents.map((a) => `<option value="${a.agent}" ${(d.agent ?? options.writer) === a.agent ? "selected" : ""}>${agentName(a.agent)}${a.limited ? " · At limit" : a.ready ? " · Verified" : " · Check login"}</option>`).join("")}</select></label>
     <label>Access<select name="scope"><option value="inspect">Read only</option>${d.writes ? `<option value="write" ${scope === "write" ? "selected" : ""}>Propose changes</option>${d.agents.length === 2 ? `<option value="team" ${scope === "team" ? "selected" : ""}>Changes + review</option>` : ""}` : ""}</select></label>
     </div>
-    <small id="draftScope"></small>
+    <button type="button" data-action="suggest">Suggest workflow</button><p id="suggestion" role="status"></p><small id="draftScope"></small>
     <div class="draftFooter"><small>Slack receives the project name, short commit ID, task, agent and access. Expires in 10 minutes.</small>
     <button class="primary">Send draft to Slack</button></div>
     </form>`);
@@ -460,9 +585,14 @@ async function draftTask(id, options = {}) {
         ? `${agentName(name)} proposes changes. ${agentName(name === "codex" ? "claude" : "codex")} reviews the brief and filtered files after checks pass. Requires approval.`
         : scope === "write"
           ? "Changes require separate approval in Slack."
-          : `Starting in Slack lets ${agentName(name)} inspect the committed files without editing them.`;
+          : `Starting in Slack lets ${agentName(name)} inspect the committed files without editing them.${d.approval ? " Extra approval required." : ""}`;
+    $("#draftScope").textContent +=
+      ` Subscription only · ${d.tests ?? 0} test commands · ${d.browser ? (d.visual ? "desktop and mobile screenshots" : "Chromium screenshot") : "no browser check"}.`;
   };
   editor.onchange = explain;
+  editor.elements.prompt.oninput = () => {
+    $("#suggestion").textContent = "";
+  };
   explain();
   editor.elements.prompt.focus();
 }
@@ -581,6 +711,48 @@ async function runChecks(editor, fields) {
 }
 async function click(b) {
   const { action: a, id } = b.dataset;
+  if (a === "doctor") return diagnostics();
+  if (a === "wizard.open" || a === "wizard.build") {
+    b.disabled = true;
+    try {
+      await api(a, id);
+      return await diagnostics();
+    } catch (e) {
+      return modal(`<p>${escapeText(e.message)}</p>`);
+    }
+  }
+  if (a === "scan") {
+    const path =
+      $("#project").elements.path.value.trim() ||
+      (data.platform === "darwin" ? await api("chooseFolder") : "");
+    if (!path) return toast("Enter the parent folder path first.");
+    const found = await api("findProjects", path);
+    return modal(
+      `<h2>Choose a repository</h2><p>Search covers two levels. Review the selected folder before connecting it.</p>${found.map((p) => `<div class="row"><span class="grow">${escapeText(p.path)}</span>${act("Select", "selectRepo", p.path)}</div>`).join("") || "No repositories found."}`,
+    );
+  }
+  if (a === "selectRepo") {
+    $("dialog").close();
+    $("#project").elements.path.value = id;
+    $("#project").elements.namedItem("name").value = id.split("/").at(-1).slice(0, 60);
+    return;
+  }
+  if (a === "suggest") {
+    const editor = $("#sendDraft");
+    if (!editor.reportValidity()) return;
+    const fields = Object.fromEntries(new FormData(editor));
+    try {
+      const choice = await api("suggest", fields);
+      if (!editor.isConnected || editor.elements.prompt.value !== fields.prompt) return;
+      editor.elements.agent.value = choice.agent;
+      editor.elements.scope.value = choice.scope;
+      editor.onchange();
+      $("#suggestion").textContent = choice.reason;
+    } catch (e) {
+      $("#suggestion").textContent = e.message;
+    }
+    return;
+  }
   if (a === "chooseFolder") {
     const project = $("#project");
     b.disabled = true;
@@ -599,6 +771,7 @@ async function click(b) {
   if (a === "guide") return wizard();
   if (a === "tour") return location.assign("/tour/");
   if (a === "nav") {
+    $("dialog").close();
     $("#toast").hidden = true;
     page = id;
     render();
@@ -621,7 +794,7 @@ async function click(b) {
       (t) => t.project === id && !["canceled", "accepted"].includes(t.state),
     );
     return modal(
-      `<h2>${escapeText(p.name)}</h2><form id="projectInfo"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="updated" value="${p.updated}"><label>Also known as<input name="aliases" value="${escapeText(p.aliases.join(", "))}" placeholder="website, portfolio"></label><label>Goal shared with project agents<input name="goal" maxlength="300" value="${escapeText(p.goal)}"></label><button class="primary">Save context</button></form><h3>Open work · ${open.length}</h3>${taskRows(open)}<h3>Saved notes · ${notes.length}</h3>${notes.map((n) => `<div class="memo"><small>${escapeText(n.destinations.join(", ") || "Private")}</small><p>${escapeText(n.text)}</p>${act("Edit", "editNote", n.id)}</div>`).join("")}`,
+      `<h2>${escapeText(p.name)}</h2><form id="projectInfo"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="updated" value="${p.updated}"><label>Also known as<input name="aliases" value="${escapeText(p.aliases.join(", "))}" placeholder="website, portfolio"></label><label>Goal shared with project agents<input name="goal" maxlength="300" value="${escapeText(p.goal)}"></label><label>Design standards shared with agents<input name="standards" maxlength="300" value="${escapeText(p.standards || "")}"></label><div class="fields"><label>Preferred worker<select name="agent"><option value="codex">Codex</option><option value="claude" ${p.agent === "claude" ? "selected" : ""}>Claude Code</option></select></label><label>Priority · higher first<input name="priority" type="number" min="0" max="99999" value="${p.priority}"></label></div><button class="primary">Save context</button></form><h3>Open work · ${open.length}</h3>${taskRows(open)}<h3>Saved notes · ${notes.length}</h3>${notes.map((n) => `<div class="memo"><small>${escapeText(n.destinations.join(", ") || "Private")}</small><p>${escapeText(n.text)}</p>${act("Edit", "editNote", n.id)}</div>`).join("")}`,
     );
   }
   if (a === "binding") {
@@ -670,11 +843,34 @@ async function click(b) {
       `<h2>Share this note</h2><p>${escapeText(m.text)}</p><form id="accessNote"><input type="hidden" name="noteId" value="${escapeText(id)}"><input type="hidden" name="revision" value="${m.revision}">${names.map((x) => `<label class="consent"><input type="checkbox" value="${x}" name="destinations" ${m.destinations.includes(x) ? "checked" : ""}>${x} · ${["codex", "claude-code"].includes(x) ? "subscription" : "paid chat API"}</label>`).join("")}<p>Applies to future requests. Earlier copies can persist. Saving makes no model call.</p><button class="primary">Save sharing</button></form>`,
     );
   }
-  if (a === "detail") {
-    const t = data.tasks.find((x) => x.id === id);
-    return modal(
-      `${heading(escapeText(t.label), `${escapeText(t.id)} · ${escapeText(t.state)}`)}<pre>${escapeText([t.detail, t.release ? `${t.release.repo} · PR #${t.release.pr} · ${t.release.state}` : "", t.reviewOf ? `Independent review of ${t.reviewOf}` : t.reviewer ? `Reviewed by ${t.reviewer} · ${t.reviewedBy || "pending"}` : "", ...t.checks, t.approval ? `Approve in Slack only after review · approve ${t.approval}` : ""].filter(Boolean).join("\n") || "No evidence yet.")}</pre>${t.visuals ? act("Compare screenshots", "visuals", t.id) : ""}`,
-    );
+  if (a === "detail") return taskResult(data.tasks.find((t) => t.id === id));
+  if (["accept", "changes", "compare", "undo", "patch"].includes(a)) {
+    const [key, updated] = id.split("|");
+    if (a === "changes")
+      return modal(
+        `<h2>Request changes</h2><form id="resultAction"><input type="hidden" name="action" value="changes"><input type="hidden" name="key" value="${escapeText(key)}"><input type="hidden" name="updated" value="${escapeText(updated)}"><label>What should change?<textarea name="text" maxlength="1000" required></textarea></label><button class="primary">Request approval in Slack</button></form>`,
+      );
+    if (
+      !["patch", "compare"].includes(a) &&
+      !confirm(
+        a === "accept"
+          ? "Confirm you reviewed the request and results. Accept without merging or deploying?"
+          : "Restore the previous version into a separate worktree? The current result stays intact.",
+      )
+    )
+      return;
+    try {
+      const msg = await api("resultAction", { key, updated, action: a });
+      if (msg.versions)
+        return modal(
+          `<h2>${a === "compare" ? "Compare versions" : "Review changes"}</h2><pre>${escapeText(msg.summary)}</pre>${msg.versions.map((v) => `<details open><summary>${escapeText(v.label)}</summary><pre>${escapeText(v.patch)}</pre>${v.truncated ? "<small>Long patch truncated. Inspect the local copy before accepting.</small>" : ""}</details>`).join("")}${act("Back to result", "detail", key.split(":")[0])}`,
+        );
+      modal(`<pre>${escapeText(msg)}</pre>`);
+      await refresh();
+    } catch (e) {
+      modal(`<p role="alert">${escapeText(e.message)}</p>`);
+    }
+    return;
   }
   if (a === "history") {
     const lines = await api(a, id);
@@ -684,6 +880,7 @@ async function click(b) {
   }
   if (a === "briefing")
     return modal(`<h2>Daily briefing</h2><pre>${escapeText(data.briefing)}</pre>`);
+  if (["start", "login"].includes(a)) $("dialog").close();
   const warn = {
     withdrawDraft: "Withdraw this draft? It can no longer start work. A copy may remain in Slack.",
     unschedule: "Stop future runs? Existing tasks are unaffected.",

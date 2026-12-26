@@ -36,6 +36,8 @@ export function guide(api, initial, esc, exit) {
     code = "",
     team = "",
     showTokens = !info.slackSaved,
+    oauthUntil = 0,
+    sent = "",
     waiting = 0,
     closed = false;
   const next = (label, name = "next") => button(label, name, "w-next");
@@ -92,11 +94,15 @@ export function guide(api, initial, esc, exit) {
           "Connect Slack",
           "Create one private Slack app for this Mac. You’ll need permission to install it in your workspace.",
         ) +
+        (info.oauthReady ? button("Connect with Slack", "oauth", "w-next") : "") +
         `<ol><li>${link("Create the Relay app in Slack", slackUrl())}, choose a workspace and review the permissions. If Slack asks for a manifest, ${button("copy the YAML", "manifest", "w-text")} and paste it.</li>
   <li>In <b>Basic Information → App-Level Tokens</b>, generate a token with <code>connections:write</code>.</li>
   <li>In <b>OAuth &amp; Permissions</b>, install to your workspace and copy the Bot User OAuth Token.</li></ol>
   <div class="w-fields"><label>App token<input id="w-app" type="password" autocomplete="off" placeholder="xapp-…" maxlength="500"></label><label>Bot token<input id="w-bot" type="password" autocomplete="off" placeholder="xoxb-…" maxlength="500"></label></div><small>Use the same app for both. Saved in a private file on this Mac.</small>` +
-        footer(next("Verify and save", "save"))
+        footer(next("Verify and save", "save")) +
+        (info.oauthReady
+          ? ""
+          : `<details><summary>Use Slack OAuth instead of a bot token</summary><p>Enter the app token above. Register your own HTTPS callback in Slack.</p><div class="w-fields"><label>Client ID<input id="w-client" autocomplete="off"></label><label>Client secret<input id="w-secret" type="password" autocomplete="off"></label></div><label>Redirect URL<input id="w-redirect" type="url" placeholder="https://…/slack/oauth/return"></label>${button("Connect with Slack", "oauth")}</details>`)
       );
     if (!connected())
       return (
@@ -144,28 +150,50 @@ export function guide(api, initial, esc, exit) {
   }
   function sandbox() {
     if (!info.paired || !connected()) return slack();
-    const single = !verified(0) || !verified(1);
-    if (single && checks.runner && checks.git)
+    const available = [0, 1].filter((i) => verified(i) && info.providers[i].status !== "capacity");
+    const single = available.length < 2;
+    const draft = info.drafts?.find(
+      (d) => d.id === sent || (!sent && d.project === "playground" && d.open),
+    );
+    if (sent || draft) {
+      const t = info.tasks?.find((t) => t.id === draft?.task);
       return (
-        title("Your Slack DM is ready", "Chat now or add your first project from the dashboard.") +
+        title("Follow your first task", esc(t?.state || draft?.state || "Checking delivery")) +
         note(
-          "Both subscriptions are needed for the practice pair. One is enough for your own projects.",
+          t?.state === "review"
+            ? "Check the result and screenshots in your dashboard. Nothing merges automatically."
+            : t?.state === "approval"
+              ? "Review the plan in Slack and approve only if it looks right."
+              : draft?.open
+                ? "Open your Slack DM and request approval. If delivery is uncertain, check Slack before retrying."
+                : "Open your dashboard for task details and next steps.",
         ) +
-        footer(button("Check subscriptions", "verify") + next("Finish setup", "finish"))
+        footer((draft ? link("Open Slack", esc(draft.url)) : "") + next("Finish setup", "finish"))
       );
-    if (info.practice && checks.runner && checks.git)
+    }
+    if (info.practice && checks.runner && checks.git && available.length)
       return (
         title(
-          "Your first team task",
-          "Copy this message into your main Relay DM. The agents will use subscription allowance only after you approve.",
+          single ? "Your first task" : "Your first team task",
+          "Send the draft to Slack, then review and approve it there. Uses your subscription.",
         ) +
-        `<div class="w-command">${esc(task)}</div>` +
-        row("claude", "Claude Code", "Fixes the button in an isolated copy") +
-        row("codex", "Codex", "Reviews the patch after Node and Chromium pass") +
-        note(
-          "Tap Approve in Slack after reading the plan. Check both reports and the diff before accepting. Nothing merges automatically.",
+        `<div class="w-command">${esc(task.split(" | ")[1])}</div>` +
+        row(
+          available.includes(1) ? "claude" : "codex",
+          available.includes(1) ? "Claude Code" : "Codex",
+          "Fixes the button in an isolated copy",
         ) +
-        footer(button("Copy task", "task") + next("Finish setup", "finish"))
+        (single ? "" : row("codex", "Codex", "Reviews after Node and Chromium pass")) +
+        note("Review the results before accepting. Nothing merges automatically.") +
+        button("Send draft to Slack", "sendPractice", "w-next") +
+        footer((single ? "" : button("Copy task", "task")) + next("Finish setup", "finish"))
+      );
+    if (!available.length)
+      return (
+        title(
+          "Your Slack DM is ready",
+          "Verify a subscription with available capacity to start practice.",
+        ) + footer(button("Check subscriptions", "verify") + next("Finish setup", "finish"))
       );
     return (
       title(
@@ -232,7 +260,7 @@ export function guide(api, initial, esc, exit) {
     };
     busy = true;
     root.setAttribute("aria-busy", "true");
-    status(pending[a] || "Checking…");
+    if (a !== "oauthCheck" && a !== "track") status(pending[a] || "Checking…");
     try {
       if (a === "manifest" || a === "copy" || a === "task") {
         const value = a === "manifest" ? manifest.yaml : a === "task" ? task : code;
@@ -262,6 +290,47 @@ export function guide(api, initial, esc, exit) {
         await api("doctor");
       }
       if (a === "codex" || a === "claude") await api("login", a);
+      if (a === "oauth") {
+        const tab = window.open("about:blank", "_blank");
+        if (tab) tab.opener = null;
+        try {
+          const fields = Object.fromEntries(
+            ["client", "secret", "redirect", "app"].map((k) => [
+              k,
+              root.querySelector(`#w-${k}`)?.value.trim() || "",
+            ]),
+          );
+          const url = await api("wizard.oauth", fields);
+          oauthUntil = Date.now() + 600000;
+          paint();
+          if (tab) tab.location.replace(url);
+          root.querySelector(".w-status").innerHTML = link(
+            "Continue in Slack and return here",
+            esc(url),
+          );
+        } catch (error) {
+          tab?.close();
+          throw error;
+        }
+        return;
+      }
+      if (a === "oauthCheck") {
+        const latest = await api("status");
+        if (!latest.slackSaved) return;
+        oauthUntil = 0;
+        showTokens = false;
+      }
+      if (a === "sendPractice" && !sent) {
+        const d = await api("prepareDraft", "playground");
+        const ready = (i) => verified(i) && info.providers[i].status !== "capacity";
+        await api("sendDraft", {
+          ...d,
+          agent: ready(1) ? "claude" : "codex",
+          scope: ready(0) && ready(1) ? "team" : "write",
+          prompt: task.split(" | ")[1],
+        });
+        sent = d.request;
+      }
       if (a === "save") {
         const values = {
           SLACK_APP_TOKEN: root.querySelector("#w-app").value.trim(),
@@ -285,7 +354,8 @@ export function guide(api, initial, esc, exit) {
       if (a === "build") checks = await api("wizard.build");
       if (a === "practice") await api("wizard.practice");
       info = await api("status");
-      if (step === 3 && a !== "build") checks = await api("wizard.check");
+      if (step === 3 && !["build", "track", "sendPractice"].includes(a))
+        checks = await api("wizard.check");
       if (info.paired) code = "";
       paint();
       if (a === "verify" && (!verified(0) || !verified(1)))
@@ -306,6 +376,9 @@ export function guide(api, initial, esc, exit) {
     if (button) run(button.dataset.step);
   };
   const timer = setInterval(() => {
+    if (!document.hidden && step === 3 && sent) run("track");
+    if (!document.hidden && step === 2 && oauthUntil > Date.now() && !info.slackSaved)
+      run("oauthCheck");
     if (step === 2 && !document.hidden && (waiting || info.alive) && !info.paired) run("refresh");
   }, 2500);
   paint();
