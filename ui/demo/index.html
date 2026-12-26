@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Try Relay in a simulated Slack conversation. Approve a coding task, test the result and inspect an independent review.">
+  <meta name="description" content="Manage projects, start chats and get updates from Relay in one simulated Slack DM.">
   <title>Relay — Interactive demo · Kazu Labs</title>
   <link rel="stylesheet" href="demo.css">
 </head>
@@ -17,29 +17,30 @@
   </header>
   <main>
     <div class="intro">
-      <h1>One message. <em>Two agents.</em></h1>
-      <p>Direct Claude Code and Codex from a single Slack DM.</p>
+      <h1>Every project. <em>One Slack DM.</em></h1>
+      <p>Start a chat, pick up a thread, and get updates as your agents work.</p>
     </div>
     <div class="workspace">
       <section class="thread" aria-label="Example Slack conversation">
         <div class="bar">
-          <h2><span data-icon="slack"></span>Slack<span data-icon="right"></span>Relay</h2>
-          <button data-do="examples" class="change">Switch example <span data-icon="down"></span></button>
+          <h2 id="location"></h2>
+          <button data-do="new" class="primary new"><span data-icon="compose"></span>New chat</button>
         </div>
         <div class="mobile"><button data-do="showActivity"><span data-icon="pulse"></span><span id="shortStatus"></span><span data-icon="right"></span></button></div>
-        <div id="chat" role="log" aria-label="Messages" tabindex="0"></div>
+        <div id="messages"></div>
+        <div id="notice" role="status"></div>
         <form id="composer">
           <button type="button" data-do="questions" aria-label="Suggested questions" title="Suggested questions"><span data-icon="add"></span></button>
-          <input maxlength="250" id="question" autocomplete="off" aria-label="Ask about this example" placeholder="Ask Relay about this task…">
+          <input maxlength="250" id="question" autocomplete="off" aria-label="Message Relay" placeholder="Message Relay…">
           <button type="submit" aria-label="Send message" title="Send message" id="send"><span data-icon="send"></span></button>
         </form>
       </section>
-      <section class="work" aria-label="Task progress and results">
+      <section class="work" aria-label="Projects, chats and task details">
         <div id="activity"></div>
-        <button class="billing" data-do="usage"><span data-icon="shield"></span>Subscription mode <span class="cost">$0.00 API cost</span><span data-icon="info"></span></button>
+        <button class="billing" data-do="usage"><span data-icon="shield"></span>Subscription-first <span class="cost">$0.00 API cost</span><span data-icon="info"></span></button>
       </section>
     </div>
-    <footer><span data-icon="flask"></span>Simulated agents. No accounts, API calls or real code changes.</footer>
+    <footer><span data-icon="flask"></span>Simulated Slack and agents. No accounts, API calls or code changes.</footer>
     <div id="return" hidden><a href="/">Explore the full demo workspace →</a></div>
   </main>
   <dialog aria-labelledby="title">

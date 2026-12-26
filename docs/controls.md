@@ -2,7 +2,11 @@
 
 ## Guided demo
 
-The public-facing example is a simulation with two editable plans, a local question field and working before-and-after previews. Try changing the agent order, pausing the run or using **Switch example**. In Reading mode, change the theme and reopen the article. Request a fix, approve the second pass, then repeat that test. The browser runs assertions against the same example components that visitors use. The messages, agent work, elapsed time, example diff and API costs are illustrative. Accepting a change does not modify any files.
+Open **New chat**, choose **Test strategy** and start the conversation. Leave a draft in the reply box. Folio’s review is already underway. When Relay reports a problem, open the update and try changing the theme and reopening the article. Request a fix, approve the second pass and repeat the check. Use **DM** to return to **Recent chats** and finish your draft.
+
+For a second project, select **Atlas**. Use **Edit plan** to switch the agents’ roles or approve the plan as shown. Open **Launch plan** and send a follow-up while the cart checks run. Relay posts the result in the DM. Type `briefing` there to check both projects.
+
+The browser tests the same example components that visitors use. Slack, agent replies, elapsed time, the diff and billing are simulated. Accepting a change modifies no files. Restarting or reloading clears the threads and draft messages.
 
 The static server (`pnpm demo:web`, port 3000 by default) only serves files listed in `ui/demo/assets.json`. The portable file (`pnpm demo:build`) embeds the fonts, notices and scripts. Neither version calls the dashboard, Slack or an agent. They require no credentials. To evaluate a site integration, use those static assets in their own page. Keep the private dashboard and its control endpoint off public hosts.
 

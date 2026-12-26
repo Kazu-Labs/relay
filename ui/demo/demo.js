@@ -2,6 +2,12 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const paths = {
+    compose:
+      "M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M17 4l3 3M10 17l-3 1 1-4L18 3q1-1 2 0l1 1q1 1 0 2L10 17z",
+    back: "m15 6-6 6 6 6",
+    bell: "M6 10a6 6 0 0 1 12 0c0 4 2 5 2 7H4c0-2 2-3 2-7m4 10q2 2 4 0",
+    layers: "m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5",
+    bubble: "M21 11.5a9 8.5 0 0 1-9 8.5q-2 0-4-.9L3 21l1.2-5.2A9 8.5 0 1 1 21 11.5Z",
     slackCode: "m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16",
     help: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9.2 9a2.9 2.9 0 1 1 5 2c-1 1-2.2 1.3-2.2 3M12 17h.01",
     reset: "M3 4v6h6M3 10a9 9 0 1 1 1 7",
@@ -62,31 +68,15 @@
     {
       name: "Reading mode",
       icon: "moon",
-      prompt: "Add a dark mode to the Atlas reader. Remember my choice when I reopen the article.",
+      prompt: "Add a dark mode to the Folio reader. Remember my choice when I reopen the article.",
       build: "Add a dark mode switch",
-      project: "Atlas",
+      project: "Folio",
       review: "Check that the theme is saved",
       test: "Switch between light and dark",
       summary: "Switch the theme, then reopen the article. Your choice now sticks.",
       code: "theme = dark ? 'night' : 'day';",
     },
   ];
-  let changes,
-    issue,
-    sample,
-    writer,
-    reviewer,
-    phase,
-    revision,
-    tab,
-    timer,
-    minute,
-    checks,
-    progress,
-    report,
-    kind;
-  const fixture = () => samples[sample];
-  const reviewProblem = () => issue;
   const ann = (text) => {
     $("#announcement").textContent = text;
   };
@@ -96,381 +86,12 @@
     $("#content").innerHTML = body;
     if (!dialog.open) dialog.showModal();
   }
-  function say(who, html) {
-    const mine = who === "You";
-    const entry = document.createElement("article");
-    entry.className = "message";
-    entry.innerHTML = `<div class="avatar">${mine ? face : relay}</div><div><div class="meta"><strong>${who}</strong>${mine ? "" : '<span class="app">APP</span>'}<time>9:${String(41 + Math.min(minute++, 18)).padStart(2, "0")} AM</time></div><div class="reply"></div></div>`;
-    if (mine) entry.querySelector(".reply").textContent = html;
-    else entry.querySelector(".reply").innerHTML = html;
-    $("#chat").append(entry);
-    if ($("#chat").childElementCount > 36) $("#chat").firstElementChild.remove();
-    scrollChat();
-  }
-  const chat = $("#chat");
-  function shade() {
-    chat.classList.toggle("scrolled", chat.scrollTop > 12);
-  }
-  chat.addEventListener("scroll", shade);
-  function scrollChat() {
-    const list = $("#chat");
-    list.scrollTop = list.scrollHeight;
-  }
-  function actions(body) {
-    $("#chat .actions")?.remove();
-    if (!body) return;
-    const area = document.createElement("div");
-    area.className = "actions";
-    area.innerHTML = body;
-    $("#chat .message:last-child .reply").append(area);
-    scrollChat();
-  }
-  function choices() {
-    if (phase === "plan")
-      actions(
-        button("approve", revision ? "Approve fix" : "Approve & run", "play", "primary") +
-          (revision ? "" : button("edit", "Edit plan", "edit")),
-      );
-    if (phase === "running")
-      actions(button("pause", "Pause") + button("skip", "Skip ahead", "arrow"));
-    if (phase === "paused") actions(button("resume", "Resume", "play", "primary"));
-    if (phase === "review")
-      actions(
-        (reviewProblem()
-          ? button("fix", "Request fix", "undo", "primary")
-          : button("accept", "Accept change", "tick", "primary")) +
-          button("inspect", "View diff", "checks"),
-      );
-    if (phase === "done")
-      actions(
-        button("another", "Try another task", "arrow", "primary") +
-          button("command", "Slack command", "slackCode"),
-      );
-    if (phase === "failed") actions(button("restart", "Restart demo", "reset"));
-  }
-  function plan() {
-    return revision
-      ? `I’ll send the review back to <b>${agent[writer]}</b> to save your theme choice. The tests and independent review will run again.`
-      : `I’ll have <b>${agent[writer]}</b> build this in an isolated copy, then <b>${agent[reviewer]}</b> will review the changes. You’ll get the final say.`;
-  }
-  function start(i = 0) {
-    clearTimeout(timer);
-    close();
-    issue = false;
-    changes = null;
-    sample = i;
-    writer = "claude";
-    reviewer = "codex";
-    progress = -1;
-    phase = "plan";
-    revision = 0;
-    minute = 0;
-    tab = "activity";
-    checks = [];
-    report = "";
-    kind = "current";
-    $("#chat").replaceChildren();
-    $("#composer").reset();
-    say("You", fixture().prompt);
-    say("Relay", plan());
-    choices();
-    paint();
-    if (matchMedia("(max-width:800px)").matches) window.scrollTo(0, 0);
-  }
-  function state() {
-    if (phase === "done") return "Accepted";
-    if (phase === "failed") return "Checks failed";
-    if (phase === "paused") return "Paused";
-    if (phase === "running") return ["Building", "Testing", "Reviewing"][progress];
-    if (phase === "review") return reviewProblem() ? "Issue found" : "Ready for review";
-    return "Awaiting approval";
-  }
-  function timeline() {
-    const f = fixture();
-    const rows = [
-      [writer, agent[writer], revision ? "Remember the chosen theme" : f.build],
-      [
-        "checks",
-        "Automated tests",
-        checks.length
-          ? `${checks.filter((c) => c.ok).length} of ${checks.length} checks passed`
-          : "Run unit and browser checks",
-      ],
-      [reviewer, agent[reviewer], report || f.review],
-      [
-        "owner",
-        "You",
-        phase === "done" ? "Accepted · no merge or deploy" : "Review and accept the result",
-      ],
-    ];
-    return `<ol class="timeline">${rows
-      .map(([k, title, copy], i) => {
-        const status =
-          i < progress
-            ? i === 2 && reviewProblem()
-              ? "needs"
-              : "checked"
-            : i === progress && phase === "running"
-              ? "running"
-              : i === progress && phase === "review"
-                ? "needs"
-                : "pending";
-        return `<li class="agent ${status}"><span class="node ${k}">${icon(k)}</span><div><b>${title}</b><small>${copy}</small></div><span class="indicator ${status}">${status === "checked" ? icon("tick") : status === "needs" ? icon("info") : ""}<span class="sr">${status}</span></span></li>`;
-      })
-      .join("")}</ol>`;
-  }
-  function paint() {
-    const label = state(),
-      hasResult = progress >= 3 || phase === "failed";
-    const tone =
-      phase === "running"
-        ? "active"
-        : phase === "done" || (phase === "review" && !reviewProblem())
-          ? "done"
-          : "";
-    const tabs = ["Preview", "Activity", "Checks"];
-    const heading = hasResult
-      ? `<div class="tabs">${tabs.map((t) => `<button data-do="${t.toLowerCase()}" aria-pressed="${tab === t.toLowerCase()}">${t}</button>`).join("")}</div>`
-      : `<h2><span data-icon="pulse">${icon("pulse")}</span>${phase === "plan" ? "Task plan" : "Task activity"}</h2>`;
-    $("#activity").innerHTML =
-      `<div class="bar">${heading}<span class="status ${tone}">${label}</span></div>` +
-      (tab === "activity" ? timeline() : tab === "checks" ? evidence() : preview());
-    if (tab === "preview") {
-      changes ??= renderExample();
-      $("#sample").append(kind === "original" ? renderExample(true) : changes);
-    }
-    $("#shortStatus").textContent = phase === "review" ? "Try the preview" : label;
-    ann(label);
-  }
-  function advance() {
-    if (phase !== "running") return;
-    if (progress === 1) {
-      checks = exercise();
-      if (checks.some((c) => !c.ok)) {
-        phase = "failed";
-        tab = "checks";
-        actions("");
-        say("Relay", "A browser check failed. Review is on hold.");
-        choices();
-        paint();
-        return;
-      }
-    }
-    progress++;
-    if (progress === 3) {
-      phase = "review";
-      tab = "preview";
-      kind = "current";
-      if (sample === 1) {
-        const reader = renderExample();
-        for (const button of reader.querySelectorAll("button")) button.click();
-        issue = !reader.classList.contains("night");
-      }
-      report = reviewProblem() ? "Theme resets on reopen" : "No issues found";
-      actions("");
-      say(
-        "Relay",
-        reviewProblem()
-          ? `<b>${agent[reviewer]}</b> caught a bug the checks missed. Dark mode resets when you reopen the article. Try it in the preview.`
-          : `All ${checks.length} checks passed. <b>${agent[reviewer]}</b> found no issues. ${fixture().summary}`,
-      );
-      choices();
-    } else {
-      timer = setTimeout(advance, [2100, 1600, 1900][progress]);
-    }
-    paint();
-  }
-  function run() {
-    changes = null;
-    issue = false;
-    actions("");
-    phase = "running";
-    progress = -1;
-    tab = "activity";
-    checks = [];
-    report = "";
-    say("You", revision ? "Approved. Fix the theme setting." : "Approved. Go ahead.");
-    say(
-      "Relay",
-      `<b>${agent[writer]}</b> is working in a separate copy of Atlas. I’ll share the checks and review here.`,
-    );
-    choices();
-    advance();
-  }
-  const tote = `<svg viewBox="0 0 68 72" aria-hidden="true"><rect width="68" height="72" rx="9" fill="#efede4"/><path d="M25 30V19c0-15 18-15 18 0v11" fill="none" stroke="#bfa47a" stroke-width="4"/><path fill="#d1b891" d="M15 23h37l4 39H12z"/><path fill="#e4cda9" d="M15 23h37l-3 39H12z"/><path fill="#255749" d="m17 48 10-14 4 6 5-8 10 16z"/><path d="M16 26h35" stroke="#cbb894" stroke-dasharray="2 1"/></svg>`;
-  const price = (n) => `$${(n * 32).toFixed(2)}`;
-  // Both the visitor's preview and the browser assertions use these components.
-  function renderExample(original = false) {
-    const box = document.createElement("div");
-    if (sample === 0) {
-      box.className = "cart";
-      box.innerHTML = `<div class="item">${tote}<div><b>Atlas tote</b><small>Natural canvas · $32</small></div>
-  ${original ? "<span>Qty 1</span>" : '<div class="amount"><button aria-label="Decrease quantity">−</button><output>1</output><button aria-label="Increase quantity">+</button></div>'}</div>
-  <div class="total">Subtotal <b>$32.00</b></div>`;
-      if (original) return box;
-      const [minus, plus] = box.querySelectorAll("button");
-      let quantity = 1;
-      function adjust(delta) {
-        quantity = Math.max(1, quantity + delta);
-        box.querySelector("output").value = quantity;
-        box.querySelector(".total b").textContent = price(quantity);
-        minus.disabled = quantity === 1;
-      }
-      minus.onclick = () => adjust(-1);
-      plus.onclick = () => adjust(1);
-      adjust(0);
-    } else {
-      let dark = false,
-        saved = false;
-      box.className = "reader";
-      box.innerHTML = `<div class="row"><b>ATLAS JOURNAL</b>${original ? "" : '<button aria-label="Dark mode"></button>'}</div><h3>A quieter trail</h3><p>Walk past the last cabin and follow the creek into the pines.</p>${original ? "" : button("reopen", "Reopen article", "reset", "text")}`;
-      if (original) return box;
-      const toggle = box.querySelector("button");
-      function theme(value) {
-        dark = value;
-        box.classList.toggle("night", dark);
-        toggle.setAttribute("aria-pressed", String(dark));
-        toggle.innerHTML = icon(dark ? "sun" : "moon");
-      }
-      toggle.onclick = () => {
-        theme(!dark);
-        if (revision) saved = dark;
-      };
-      box.querySelector("[data-do=reopen]").onclick = () => {
-        theme(saved);
-        ann(saved ? "Reopened in dark mode" : "Reopened in light mode");
-        if (box.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-          box.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 260 });
-      };
-      theme(false);
-    }
-    return box;
-  }
-  function exercise() {
-    const box = renderExample(),
-      results = [];
-    const test = (name, ok) => results.push({ name, ok });
-    const [first, second] = box.querySelectorAll("button");
-    if (sample === 0) {
-      test("Starts at one item", box.querySelector("output").value === "1");
-      second.click();
-      test("Two items cost $64", box.querySelector(".total b").textContent === "$64.00");
-      first.click();
-      test("Removing one restores $32", box.querySelector(".total b").textContent === "$32.00");
-      first.click();
-      test(
-        "Quantity stays above zero",
-        first.disabled && box.querySelector("output").value === "1",
-      );
-    } else {
-      test("Opens in light mode", !box.classList.contains("night"));
-      first.click();
-      test("Switches to dark mode", box.classList.contains("night"));
-      test("Exposes toggle state", first.getAttribute("aria-pressed") === "true");
-      if (revision) {
-        second.click();
-        test("Remembers the reader’s choice", box.classList.contains("night"));
-      }
-    }
-    return results;
-  }
-  function preview() {
-    return `<div class="stage"><div class="preview-top"><b>Atlas / ${sample ? "Reader" : "Cart"}</b><button data-do="compare">${kind === "current" ? "Show original" : "Show change"}</button></div>
- <div id="sample"></div><p class="hint">${kind === "original" ? "Original version. Switch back to test the change." : sample ? "Toggle the theme, then reopen the article." : "Try the + and − buttons to check the total."}</p></div>`;
-  }
-  function evidence() {
-    return `<div class="stage"><b>In-browser checks</b><ul class="checks">${checks.map((c) => `<li>${icon(c.ok ? "tick" : "x")}${c.name}</li>`).join("")}</ul><p class="hint">These checks run on the example in your browser. The agent review is simulated.</p></div>`;
-  }
-  function diff() {
-    const code =
-      fixture().code + (sample && revision ? "\nsaved = dark;\nthemeOnReopen = saved;" : "");
-    modal(
-      "Example changes",
-      `<p>Atlas / ${sample ? "Reader" : "Cart"} · ${agent[writer]}</p><pre><span>− ${sample ? "theme = 'day';" : "subtotal = unitPrice;"}</span>\n${code
-        .split("\n")
-        .map((s) => `+ ${s}`)
-        .join(
-          "\n",
-        )}</pre><p><b>${agent[reviewer]} review</b><br>${report}. ${reviewProblem() ? "Save the selection and add a regression check before accepting." : "All example checks passed. Nothing has been merged."}</p>`,
-    );
-  }
   function usage() {
     modal(
-      "Subscription mode",
+      "Subscription-first",
       `<p>The demo uses no accounts or model calls. In Relay, each agent uses its own verified subscription.</p>
  <div class="summary"><div>Claude Code<b>Claude subscription</b></div><div>Codex<b>ChatGPT subscription</b></div><div>Demo API cost<b>$0.00</b></div></div>
- <p>If a subscription hits its limit, Relay holds the task. It won’t switch to paid API billing automatically. Provider overage settings are separate.</p>`,
-    );
-  }
-  function examples() {
-    modal(
-      "Choose a task",
-      `<p>Each example starts a new simulated conversation.</p>${examplesList()}`,
-    );
-  }
-  function examplesList() {
-    return samples
-      .map(
-        (e, i) =>
-          `<button class="example" data-do="example-${i}">${icon(e.icon)}<span><b>${e.name}</b><small>${i ? "Catch a bug and request a fix" : "Test a change and accept it"}</small></span>${icon("right")}</button>`,
-      )
-      .join("");
-  }
-  function help() {
-    modal(
-      "How Relay works",
-      `<p>Relay connects a private Slack DM to coding agents on your Mac. Try the workflow here with sample data.</p>
- <ol class="how"><li><b>Choose the team</b>Use Edit plan to swap who writes the code and who reviews it.</li><li><b>Approve the work</b>Relay keeps the edits in a separate copy. Checks run before the second agent reviews the changes.</li><li><b>Try the result</b>Explore the preview and checks. Accept the change or ask for a fix. Acceptance never merges or deploys.</li></ol>
- <p>This demo illustrates the handoff. The agents and Slack messages are simulated. The example controls and checks run in your browser.</p>
- ${button("close", "Got it", "tick", "primary")}`,
-    );
-  }
-  function edit() {
-    modal(
-      "Edit plan",
-      `<p>Choose who makes the change. The other agent reviews a separate, read-only copy.</p>` +
-        ["claude", "codex"]
-          .map(
-            (k) =>
-              `<button class="choice" data-do="writer-${k}"><span class="node ${k}">${icon(k)}</span><span><b>${agent[k]} builds</b><small>${agent[k === "claude" ? "codex" : "claude"]} reviews</small></span>${k === writer ? icon("tick") : ""}</button>`,
-          )
-          .join("") +
-        '<p class="hint">Both plans use subscription mode. You approve before work begins.</p>',
-    );
-  }
-  const prompts = [
-    "What’s the status?",
-    "Who can edit my code?",
-    "How much does this cost?",
-    "What happens if a check fails?",
-    "Does accepting merge the change?",
-  ];
-  function ask(q) {
-    if (!q.trim()) return questions();
-    say("You", q.trim());
-    const answer = /cost|usage|api|spend|paid|limit|subscription|price/i.test(q)
-      ? "This demo uses no tokens. In Relay, the coding agents use your subscriptions. At a usage limit, the task waits without switching to API billing."
-      : /merge|deploy|ship|publish/i.test(q)
-        ? "Acceptance records your decision. Your original branch stays unchanged until you apply the patch yourself."
-        : /fail|test|checks?\b/i.test(q)
-          ? "A failed check holds the handoff to the reviewer. You can inspect the failure and request another attempt."
-          : /who|permission|safe|access|isolat|review|edit|write/i.test(q)
-            ? `After approval, ${agent[writer]} can edit only the isolated project copy. ${agent[reviewer]} gets a read-only copy for review.`
-            : /status|progress|state|where|what.*(doing|now|next|task)|how long/i.test(q)
-              ? `${state()}. ${{ plan: "Check the plan and approve it when you’re ready.", running: "I’ll bring the results back here.", paused: "Resume to continue this example.", review: reviewProblem() ? "Ask for a fix before you accept." : "Try the result before you accept.", done: "No changes were merged." }[phase]}`
-              : "This is a guided demo. Ask about status, permissions, tests or cost. Use the buttons to change the task.";
-    actions("");
-    say("Relay", answer);
-    choices();
-    $("#composer").reset();
-  }
-  function questions() {
-    modal(
-      "Ask about this task",
-      `<p>These example replies run locally.</p>` +
-        prompts
-          .map((q, i) => `<button class="example" data-do="ask-${i}">${q}${icon("arrow")}</button>`)
-          .join(""),
+ <p>ChatGPT and Claude chats use separately billed APIs when enabled. If a coding subscription hits its limit, Relay holds the task. It won’t switch to paid API billing automatically. Provider overage settings are separate.</p>`,
     );
   }
   function jump(selector) {
@@ -479,17 +100,7 @@
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }
-  const handlers = {
-    help,
-    usage,
-    close,
-    examples,
-    questions,
-    command: () =>
-      modal(
-        "Try this in Relay",
-        `<p>Once you’ve connected Slack, use this command in your private Relay DM. Replace <b>atlas</b> with the ID of a registered project.</p><code class="prompt-command">team atlas ${writer} then ${reviewer} | ${fixture().prompt}</code><p>In a real project, approving the request allows isolated edits and uses your subscription allowances. Configure tests and browser checks on your Mac first.</p>${button("copy", "Copy command", "slackCode", "primary")}`,
-      ),
+  const common = {
     copy: async () => {
       const code = $(".prompt-command");
       try {
@@ -500,73 +111,13 @@
         $("[data-do=copy]").textContent = "Selected · copy to clipboard";
       }
     },
-    restart: () => start(sample),
-    another: () => start(1 - sample),
-    approve: () => {
-      if (phase === "plan") run();
-    },
-    edit: () => {
-      if (phase === "plan") edit();
-    },
-    pause: () => {
-      if (phase !== "running") return;
-      clearTimeout(timer);
-      phase = "paused";
-      choices();
-      paint();
-    },
-    resume: () => {
-      if (phase !== "paused") return;
-      phase = "running";
-      choices();
-      paint();
-      timer = setTimeout(advance, 1200);
-    },
-    skip: () => {
-      while (phase === "running") {
-        clearTimeout(timer);
-        advance();
-      }
-    },
-    fix: () => {
-      if (phase !== "review" || !reviewProblem()) return;
-      issue = false;
-      revision++;
-      actions("");
-      say("You", "Please fix the theme reset and add a check for it.");
-      phase = "plan";
-      tab = "activity";
-      checks = [];
-      report = "";
-      progress = -1;
-      say("Relay", plan());
-      choices();
-      paint();
-    },
-    accept: () => {
-      if (phase !== "review" || reviewProblem()) return;
-      phase = "done";
-      progress = 4;
-      actions("");
-      say("You", "I accept this change.");
-      say(
-        "Relay",
-        "<b>Change accepted.</b> Your patch is ready. Nothing has been merged or deployed.",
-      );
-      choices();
-      paint();
-    },
-    inspect: diff,
-    compare: () => {
-      kind = kind === "current" ? "original" : "current";
-      paint();
-      $('[data-do="compare"]').focus({ preventScroll: true });
-    },
+    close,
+    usage,
+    help,
+    home: () => openView(inbox),
+    new: newChat,
+    restart,
     showActivity: () => jump(".work"),
-  };
-  $("#composer").onsubmit = (event) => {
-    event.preventDefault();
-    ask($("#question").value);
   };
   dialog.addEventListener("click", (e) => {
     if (e.target === dialog) {
@@ -575,28 +126,850 @@
         close();
     }
   });
+  function createTask(view, sample) {
+    let changes,
+      issue,
+      writer,
+      reviewer,
+      phase,
+      revision,
+      tab,
+      timer,
+      checks,
+      progress,
+      report,
+      kind;
+    const fixture = () => samples[sample];
+    const reviewProblem = () => issue;
+    const say = (who, html) => post(view, who, html);
+    const scrollChat = () => scrollLog(view);
+    function actions(body) {
+      view.log.querySelector(".actions")?.remove();
+      if (!body) return;
+      const area = document.createElement("div");
+      area.className = "actions";
+      area.innerHTML = body;
+      view.log.querySelector(".message:last-child .reply").append(area);
+      scrollChat();
+    }
+    function choices() {
+      if (phase === "plan")
+        actions(
+          button("approve", revision ? "Approve fix" : "Approve & run", "play", "primary") +
+            (revision ? "" : button("edit", "Edit plan", "edit")),
+        );
+      if (phase === "running")
+        actions(button("pause", "Pause") + button("skip", "Skip ahead", "arrow"));
+      if (phase === "paused") actions(button("resume", "Resume", "play", "primary"));
+      if (phase === "review")
+        actions(
+          (reviewProblem()
+            ? button("fix", "Request fix", "undo", "primary")
+            : button("accept", "Accept change", "tick", "primary")) +
+            button("inspect", "View diff", "checks"),
+        );
+      if (phase === "done")
+        actions(
+          button("home", "Back to DM", "back", "primary") +
+            button("command", "Slack command", "slackCode"),
+        );
+      if (phase === "failed") actions(button("restart", "Restart demo", "reset"));
+    }
+    function plan() {
+      return revision
+        ? `I’ll send the review back to <b>${agent[writer]}</b> to save your theme choice. The tests and independent review will run again.`
+        : `I’ll have <b>${agent[writer]}</b> build this in an isolated copy, then <b>${agent[reviewer]}</b> will review the changes. You’ll get the final say.`;
+    }
+    function start() {
+      clearTimeout(timer);
+      issue = false;
+      changes = null;
+      writer = "claude";
+      reviewer = "codex";
+      progress = -1;
+      phase = "plan";
+      revision = 0;
+      tab = "activity";
+      checks = [];
+      report = "";
+      kind = "current";
+      say("You", fixture().prompt);
+      say("Relay", plan());
+      choices();
+      if (sample === 1) run();
+    }
+    function state() {
+      if (phase === "done") return "Accepted";
+      if (phase === "failed") return "Checks failed";
+      if (phase === "paused") return "Paused";
+      if (phase === "running") return ["Building", "Testing", "Reviewing"][progress];
+      if (phase === "review") return reviewProblem() ? "Issue found" : "Ready for review";
+      return "Awaiting approval";
+    }
+    function timeline() {
+      const f = fixture();
+      const rows = [
+        [writer, agent[writer], revision ? "Remember the chosen theme" : f.build],
+        [
+          "checks",
+          "Automated tests",
+          checks.length
+            ? `${checks.filter((c) => c.ok).length} of ${checks.length} checks passed`
+            : "Run unit and browser checks",
+        ],
+        [reviewer, agent[reviewer], report || f.review],
+        [
+          "owner",
+          "You",
+          phase === "done" ? "Accepted · no merge or deploy" : "Review and accept the result",
+        ],
+      ];
+      return `<ol class="timeline">${rows
+        .map(([k, title, copy], i) => {
+          const status =
+            i < progress
+              ? i === 2 && reviewProblem()
+                ? "needs"
+                : "checked"
+              : i === progress && phase === "running"
+                ? "running"
+                : i === progress && phase === "review"
+                  ? "needs"
+                  : "pending";
+          return `<li class="agent ${status}"><span class="node ${k}">${icon(k)}</span><div><b>${title}</b><small>${copy}</small></div><span class="indicator ${status}">${status === "checked" ? icon("tick") : status === "needs" ? icon("info") : ""}<span class="sr">${status}</span></span></li>`;
+        })
+        .join("")}</ol>`;
+    }
+    function paint() {
+      if (view !== current) {
+        if (current && !current.task) directory();
+        return;
+      }
+      const label = state(),
+        hasResult = progress >= 3 || phase === "failed";
+      const tone =
+        phase === "running"
+          ? "active"
+          : phase === "done" || (phase === "review" && !reviewProblem())
+            ? "done"
+            : "";
+      const tabs = ["Preview", "Activity", "Checks"];
+      const heading = hasResult
+        ? `<div class="tabs">${tabs.map((t) => `<button data-do="${t.toLowerCase()}" aria-pressed="${tab === t.toLowerCase()}">${t}</button>`).join("")}</div>`
+        : `<h2><span data-icon="pulse">${icon("pulse")}</span>${phase === "plan" ? "Task plan" : "Task activity"}</h2>`;
+      $("#activity").innerHTML =
+        `<div class="bar">${heading}<span class="status ${tone}">${label}</span></div>` +
+        (tab === "activity" ? timeline() : tab === "checks" ? evidence() : preview());
+      if (tab === "preview") {
+        changes ??= renderExample();
+        $("#sample").append(kind === "original" ? renderExample(true) : changes);
+      }
+      $("#shortStatus").textContent = phase === "review" ? "Try the preview" : label;
+      ann(label);
+    }
+    function advance() {
+      if (phase !== "running") return;
+      if (progress === 1) {
+        checks = exercise();
+        if (checks.some((c) => !c.ok)) {
+          phase = "failed";
+          tab = "checks";
+          actions("");
+          say("Relay", "A browser check failed. Review is on hold.");
+          update(view, "A browser check failed. Review is on hold.", "See checks");
+          choices();
+          paint();
+          return;
+        }
+      }
+      progress++;
+      if (progress === 3) {
+        phase = "review";
+        tab = "preview";
+        kind = "current";
+        if (sample === 1) {
+          const reader = renderExample();
+          for (const button of reader.querySelectorAll("button")) button.click();
+          issue = !reader.classList.contains("night");
+        }
+        report = reviewProblem() ? "Theme resets on reopen" : "No issues found";
+        actions("");
+        say(
+          "Relay",
+          reviewProblem()
+            ? `<b>${agent[reviewer]}</b> caught a bug the checks missed. Dark mode resets when you reopen the article. Try it in the preview.`
+            : `All ${checks.length} checks passed. <b>${agent[reviewer]}</b> found no issues. ${fixture().summary}`,
+        );
+        update(
+          view,
+          reviewProblem()
+            ? "<b>Codex</b> caught a bug. Dark mode resets when you reopen an article."
+            : `${agent[reviewer]} finished the review. All ${checks.length} checks passed.`,
+          reviewProblem() ? "Review issue" : "Try change",
+        );
+        choices();
+      } else {
+        timer = setTimeout(advance, sample && !revision ? 2600 : [2100, 1600, 1900][progress]);
+      }
+      paint();
+    }
+    function run() {
+      changes = null;
+      issue = false;
+      actions("");
+      phase = "running";
+      progress = -1;
+      tab = "activity";
+      checks = [];
+      report = "";
+      say("You", revision ? "Approved. Fix the theme setting." : "Approved. Go ahead.");
+      say(
+        "Relay",
+        `<b>${agent[writer]}</b> is working in a separate copy of ${view.title}. I’ll share the checks and review here.`,
+      );
+      choices();
+      advance();
+    }
+    const tote = `<svg viewBox="0 0 68 72" aria-hidden="true"><rect width="68" height="72" rx="9" fill="#efede4"/><path d="M25 30V19c0-15 18-15 18 0v11" fill="none" stroke="#bfa47a" stroke-width="4"/><path fill="#d1b891" d="M15 23h37l4 39H12z"/><path fill="#e4cda9" d="M15 23h37l-3 39H12z"/><path fill="#255749" d="m17 48 10-14 4 6 5-8 10 16z"/><path d="M16 26h35" stroke="#cbb894" stroke-dasharray="2 1"/></svg>`;
+    const price = (n) => `$${(n * 32).toFixed(2)}`;
+    // Both the visitor's preview and the browser assertions use these components.
+    function renderExample(original = false) {
+      const box = document.createElement("div");
+      if (sample === 0) {
+        box.className = "cart";
+        box.innerHTML = `<div class="item">${tote}<div><b>Atlas tote</b><small>Natural canvas · $32</small></div>
+  ${original ? "<span>Qty 1</span>" : '<div class="amount"><button aria-label="Decrease quantity">−</button><output>1</output><button aria-label="Increase quantity">+</button></div>'}</div>
+  <div class="total">Subtotal <b>$32.00</b></div>`;
+        if (original) return box;
+        const [minus, plus] = box.querySelectorAll("button");
+        let quantity = 1;
+        function adjust(delta) {
+          quantity = Math.max(1, quantity + delta);
+          box.querySelector("output").value = quantity;
+          box.querySelector(".total b").textContent = price(quantity);
+          minus.disabled = quantity === 1;
+        }
+        minus.onclick = () => adjust(-1);
+        plus.onclick = () => adjust(1);
+        adjust(0);
+      } else {
+        let dark = false,
+          saved = false;
+        box.className = "reader";
+        box.innerHTML = `<div class="row"><b>FOLIO JOURNAL</b>${original ? "" : '<button aria-label="Dark mode"></button>'}</div><h3>A quieter trail</h3><p>Walk past the last cabin and follow the creek into the pines.</p>${original ? "" : button("reopen", "Reopen article", "reset", "text")}`;
+        if (original) return box;
+        const toggle = box.querySelector("button");
+        function theme(value) {
+          dark = value;
+          box.classList.toggle("night", dark);
+          toggle.setAttribute("aria-pressed", String(dark));
+          toggle.innerHTML = icon(dark ? "sun" : "moon");
+        }
+        toggle.onclick = () => {
+          theme(!dark);
+          if (revision) saved = dark;
+        };
+        box.querySelector("[data-do=reopen]").onclick = () => {
+          theme(saved);
+          ann(saved ? "Reopened in dark mode" : "Reopened in light mode");
+          if (box.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+            box.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 260 });
+        };
+        theme(false);
+      }
+      return box;
+    }
+    function exercise() {
+      const box = renderExample(),
+        results = [];
+      const test = (name, ok) => results.push({ name, ok });
+      const [first, second] = box.querySelectorAll("button");
+      if (sample === 0) {
+        test("Starts at one item", box.querySelector("output").value === "1");
+        second.click();
+        test("Two items cost $64", box.querySelector(".total b").textContent === "$64.00");
+        first.click();
+        test("Removing one restores $32", box.querySelector(".total b").textContent === "$32.00");
+        first.click();
+        test(
+          "Quantity stays above zero",
+          first.disabled && box.querySelector("output").value === "1",
+        );
+      } else {
+        test("Opens in light mode", !box.classList.contains("night"));
+        first.click();
+        test("Switches to dark mode", box.classList.contains("night"));
+        test("Exposes toggle state", first.getAttribute("aria-pressed") === "true");
+        if (revision) {
+          second.click();
+          test("Remembers the reader’s choice", box.classList.contains("night"));
+        }
+      }
+      return results;
+    }
+    function preview() {
+      return `<div class="stage"><div class="preview-top"><b>${view.title} / ${sample ? "Reader" : "Cart"}</b><button data-do="compare">${kind === "current" ? "Show original" : "Show change"}</button></div>
+ <div id="sample"></div><p class="hint">${kind === "original" ? "Original version. Switch back to test the change." : sample ? "Toggle the theme, then reopen the article." : "Try the + and − buttons to check the total."}</p></div>`;
+    }
+    function evidence() {
+      return `<div class="stage"><b>In-browser checks</b><ul class="checks">${checks.map((c) => `<li>${icon(c.ok ? "tick" : "x")}${c.name}</li>`).join("")}</ul><p class="hint">These checks run on the example in your browser. The agent review is simulated.</p></div>`;
+    }
+    function diff() {
+      const code =
+        fixture().code + (sample && revision ? "\nsaved = dark;\nthemeOnReopen = saved;" : "");
+      modal(
+        "Example changes",
+        `<p>${view.title} / ${sample ? "Reader" : "Cart"} · ${agent[writer]}</p><pre><span>− ${sample ? "theme = 'day';" : "subtotal = unitPrice;"}</span>\n${code
+          .split("\n")
+          .map((s) => `+ ${s}`)
+          .join(
+            "\n",
+          )}</pre><p><b>${agent[reviewer]} review</b><br>${report}. ${reviewProblem() ? "Save the selection and add a regression check before accepting." : "All example checks passed. Nothing has been merged."}</p>`,
+      );
+    }
+    function edit() {
+      modal(
+        "Edit plan",
+        `<p>Choose who makes the change. The other agent reviews a separate, read-only copy.</p>` +
+          ["claude", "codex"]
+            .map(
+              (k) =>
+                `<button class="choice" data-do="writer-${k}"><span class="node ${k}">${icon(k)}</span><span><b>${agent[k]} builds</b><small>${agent[k === "claude" ? "codex" : "claude"]} reviews</small></span>${k === writer ? icon("tick") : ""}</button>`,
+            )
+            .join("") +
+          '<p class="hint">Both plans use subscription mode. You approve before work begins.</p>',
+      );
+    }
+    const prompts = [
+      "What’s the status?",
+      "Who can edit my code?",
+      "How much does this cost?",
+      "What happens if a check fails?",
+      "Does accepting merge the change?",
+    ];
+    function ask(q) {
+      say("You", q.trim());
+      const answer = /cost|usage|api|spend|paid|limit|subscription|price/i.test(q)
+        ? "This demo uses no tokens. In Relay, the coding agents use your subscriptions. At a usage limit, the task waits without switching to API billing."
+        : /merge|deploy|ship|publish/i.test(q)
+          ? "Acceptance records your decision. Your original branch stays unchanged until you apply the patch yourself."
+          : /fail|test|checks?\b/i.test(q)
+            ? "A failed check holds the handoff to the reviewer. You can inspect the failure and request another attempt."
+            : /who|permission|safe|access|isolat|review|edit|write/i.test(q)
+              ? `After approval, ${agent[writer]} can edit only the isolated project copy. ${agent[reviewer]} gets a read-only copy for review.`
+              : /status|progress|state|where|what.*(doing|now|next|task)|how long/i.test(q)
+                ? `${state()}. ${{ plan: "Check the plan and approve it when you’re ready.", running: "I’ll bring the results back here.", paused: "Resume to continue this example.", review: reviewProblem() ? "Ask for a fix before you accept." : "Try the result before you accept.", done: "No changes were merged." }[phase]}`
+                : "This is a guided demo. Ask about status, permissions, tests or cost. Use the buttons to change the task.";
+      actions("");
+      say("Relay", answer);
+      choices();
+      $("#composer").reset();
+    }
+    const handlers = {
+      questions: () => suggestions("Ask about this task", prompts),
+      command: () =>
+        modal(
+          "Try this in Relay",
+          `<p>Once you’ve connected Slack, use this command in your private Relay DM. Replace <b>${view.title.toLowerCase()}</b> with the ID of a registered project.</p><code class="prompt-command">team ${view.title.toLowerCase()} ${writer} then ${reviewer} | ${fixture().prompt}</code><p>In a real project, approving the request allows isolated edits and uses your subscription allowances. Configure tests and browser checks on your Mac first.</p>${button("copy", "Copy command", "slackCode", "primary")}`,
+        ),
+      approve: () => {
+        if (phase === "plan") run();
+      },
+      edit: () => {
+        if (phase === "plan") edit();
+      },
+      pause: () => {
+        if (phase !== "running") return;
+        clearTimeout(timer);
+        phase = "paused";
+        choices();
+        paint();
+      },
+      resume: () => {
+        if (phase !== "paused") return;
+        phase = "running";
+        choices();
+        paint();
+        timer = setTimeout(advance, 1200);
+      },
+      skip: () => {
+        while (phase === "running") {
+          clearTimeout(timer);
+          advance();
+        }
+      },
+      fix: () => {
+        if (phase !== "review" || !reviewProblem()) return;
+        issue = false;
+        revision++;
+        actions("");
+        say("You", "Please fix the theme reset and add a check for it.");
+        phase = "plan";
+        tab = "activity";
+        checks = [];
+        report = "";
+        progress = -1;
+        say("Relay", plan());
+        choices();
+        paint();
+      },
+      accept: () => {
+        if (phase !== "review" || reviewProblem()) return;
+        phase = "done";
+        progress = 4;
+        actions("");
+        say("You", "I accept this change.");
+        say(
+          "Relay",
+          "<b>Change accepted.</b> Your patch is ready. Nothing has been merged or deployed.",
+        );
+        update(view, "Change accepted. Your patch is ready.", "See result");
+        choices();
+        paint();
+      },
+      inspect: diff,
+      compare: () => {
+        kind = kind === "current" ? "original" : "current";
+        paint();
+        $('[data-do="compare"]').focus({ preventScroll: true });
+      },
+    };
+    function handle(key, action, id) {
+      if (action === "writer" && phase === "plan") {
+        writer = id;
+        reviewer = id === "codex" ? "claude" : "codex";
+        close();
+        actions("");
+        view.log.querySelector(".message:last-child .reply").innerHTML = plan();
+        choices();
+        paint();
+      } else if (["preview", "activity", "checks"].includes(action)) {
+        tab = action;
+        kind = "current";
+        paint();
+        $(`[data-do="${action}"]`).focus({ preventScroll: true });
+      } else handlers[key]?.();
+    }
+    view.task = { state, paint, handle, ask, stop: () => clearTimeout(timer) };
+    start();
+  }
+
+  // Each thread owns its transcript and draft. Only the open thread is mounted.
+  const providers = { ...agent, chatgpt: "ChatGPT", anthropic: "Claude" };
+  const symbol = (k) => (k === "chatgpt" ? "codex" : k === "anthropic" ? "claude" : k);
+  const escapeText = (text) =>
+    text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const shorten = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trim()}…` : text);
+  const input = $("#question");
+  let current, inbox, projects, chats, minute, options;
+  function newView(id, title, provider) {
+    const log = document.createElement("div");
+    log.setAttribute("role", "log");
+    log.setAttribute("aria-label", "Messages");
+    log.tabIndex = 0;
+    log.addEventListener("scroll", () => log.classList.toggle("scrolled", log.scrollTop > 12));
+    return { id, title, provider, log, draft: "", unread: false };
+  }
+  function scrollLog(view) {
+    if (view === current) view.log.scrollTop = view.log.scrollHeight;
+  }
+  function post(view, who, html, badge = "") {
+    const mine = who === "You";
+    const entry = document.createElement("article");
+    const hour = Math.floor(minute / 60);
+    const stamp = `${hour % 12 || 12}:${String(minute % 60).padStart(2, "0")} ${hour % 24 < 12 ? "AM" : "PM"}`;
+    minute++;
+    entry.className = "message";
+    entry.innerHTML = `<div class="avatar">${mine ? face : relay}</div><div><div class="meta"><strong>${who}</strong>${mine ? "" : '<span class="app">APP</span>'}<time>${stamp}</time>${badge}</div><div class="reply"></div></div>`;
+    if (mine) entry.querySelector(".reply").textContent = html;
+    else entry.querySelector(".reply").innerHTML = html;
+    view.log.append(entry);
+    if (view.log.childElementCount > 60) view.log.firstElementChild.remove();
+    scrollLog(view);
+  }
+  function link(view, text) {
+    return `<button class="thread-link" data-do="open-${view.id}">${escapeText(text)} ${icon("arrow")}</button>`;
+  }
+  function showNotice() {
+    const pending = projects.filter((p) => p.unread);
+    const latest = pending.at(-1);
+    $("#notice").innerHTML =
+      current === inbox || !latest
+        ? ""
+        : `<button data-do="open-${latest.id}">${icon("bell")}<span><b>${latest.title}</b> · ${latest.task.state()}${pending.length > 1 ? " (+1)" : ""}</span>${icon("right")}</button>`;
+  }
+  function update(view, text, label) {
+    const badge = `<span class="alert">${icon("bell")} ${view.title} update</span>`;
+    post(inbox, "Relay", `${text} ${link(view, label)}`, badge);
+    view.unread = current !== view && (current !== inbox || dialog.open);
+    const log = current.log;
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 5;
+    showNotice();
+    if (atEnd) scrollLog(current);
+  }
+  const logos = [
+    '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#e6eefa"/><path d="m5 26 11-19 4 7-7 12zm11 0 6-10 6 10z" fill="#4266a7"/></svg>',
+    '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#fcecdf"/><path d="m7 9 10 3v16L7 24zm12 3 10-3v15l-10 4z" fill="#c76a38"/><path d="m19 11 6-6v4z" fill="#de905c"/></svg>',
+  ];
+  function directory() {
+    const active = document.activeElement;
+    const panel = $("#activity");
+    const scroll = $(".recent")?.scrollTop || 0;
+    const rows = projects
+      .map((p, i) => {
+        const status = p.task.state();
+        const tone = ["Building", "Testing", "Reviewing"].includes(status)
+          ? "active"
+          : ["Accepted", "Ready for review"].includes(status)
+            ? "done"
+            : status === "Issue found"
+              ? "failed"
+              : "";
+        return `<button class="project" data-do="open-${p.id}">${logos[i]}<span class="details"><b>${p.title}</b><small>${samples[i].name}</small></span><span class="status ${tone}">${status}</span>${icon("right")}</button>`;
+      })
+      .join("");
+    const threads = chats
+      .map(
+        (c) =>
+          `<button class="conversation" data-do="open-${c.id}" aria-current="${c === current}"><span class="emblem ${symbol(c.provider)}">${icon(symbol(c.provider))}</span><span class="topic">${escapeText(c.title)}</span><small>${providers[c.provider]}</small>${icon("right")}</button>`,
+      )
+      .join("");
+    panel.innerHTML = `<div class="directory"><h2>${icon("layers")}Projects</h2>${rows}<h2>${icon("bubble")}Recent chats</h2><div class="recent">${threads}</div></div>`;
+    $(".recent").scrollTop = scroll;
+    if (active?.dataset.do?.startsWith("open-") && !active.isConnected)
+      panel.querySelector(`[data-do="${active.dataset.do}"]`)?.focus({ preventScroll: true });
+    $("#shortStatus").textContent = "Projects & recent chats";
+  }
+  function openView(view) {
+    close();
+    if (current) {
+      current.draft = input.value;
+      current.log.removeAttribute("id");
+    }
+    current = view;
+    view.unread = false;
+    if (view === inbox) for (const p of projects) p.unread = false;
+    const name = view === inbox ? "Relay" : view.title;
+    $("#location").innerHTML =
+      view === inbox
+        ? `<span data-icon="slack">${slack}</span>Slack${icon("right")}Relay`
+        : `<button data-do="home" aria-label="Back to Relay DM">${icon("back")}${slack} DM</button><span class="thread-name">${escapeText(name)}</span>`;
+    $("#location").title = name;
+    $("#messages").replaceChildren(view.log);
+    view.log.id = "chat";
+    view.log.setAttribute("aria-label", view === inbox ? "Relay DM" : name);
+    input.value = view.draft;
+    input.placeholder =
+      view === inbox
+        ? "Message Relay…"
+        : view.task
+          ? `Ask about ${name}…`
+          : `Reply to ${providers[view.provider]}…`;
+    showNotice();
+    if (view.task) view.task.paint();
+    else {
+      directory();
+      $(".recent").scrollTop = 0;
+      ann(view === inbox ? "Relay direct message" : `${name} with ${providers[view.provider]}`);
+    }
+    scrollLog(view);
+    if (matchMedia("(max-width:800px)").matches && $(".thread").getBoundingClientRect().top < 0)
+      $(".thread").scrollIntoView({ block: "start" });
+  }
+  function help() {
+    modal(
+      "One DM for all your work",
+      `<ol class="how">
+    <li><b>Review Atlas</b>Approve the cart update. Leave the thread while Claude Code builds and Codex reviews.</li>
+    <li><b>Start or continue a chat</b>Choose New chat or open a recent one. Reply in the thread, then use DM to go back. Your history and drafts stay here.</li>
+    <li><b>Watch for updates</b>Folio is already running. When Relay flags a bug, open the update, try the preview and request a fix.</li>
+    </ol><p>Try typing <b>new Codex Beta | Plan a launch</b> in the DM. Come back with <b>continue Beta | What’s the first step?</b></p><p>Slack, agents and billing are simulated. The previews and checks run in this tab. Restarting or reloading clears your demo.</p>${button("close", "Got it", "tick", "primary")}`,
+    );
+  }
+  function suggestions(title, prompts) {
+    options = prompts;
+    modal(
+      title,
+      prompts
+        .map(
+          (q, i) =>
+            `<button class="example" data-do="ask-${i}">${escapeText(q)}${icon("arrow")}</button>`,
+        )
+        .join(""),
+    );
+  }
+  function briefing() {
+    return projects
+      .map((p) => `<b>${p.title}</b> · ${p.task.state()} ${link(p, "Open thread")}`)
+      .join("<br>");
+  }
+  function askInbox(text) {
+    post(inbox, "You", text);
+    const targets = projects.filter((p) => text.toLowerCase().includes(p.title.toLowerCase()));
+    const [target] = targets;
+    if (/^conversations$|recent chat|list chats/i.test(text))
+      post(
+        inbox,
+        "Relay",
+        `Your latest chats${chats
+          .slice(0, 8)
+          .map((c) => link(c, `${c.title} · ${providers[c.provider]}`))
+          .join("")}`,
+      );
+    else if (/cost|usage|spend|spent|billing/i.test(text))
+      post(
+        inbox,
+        "Relay",
+        `The demo has spent $0.00. No model calls have been made. ${button("usage", "See how billing works", null, "thread-link")}`,
+      );
+    else if (targets.length === 1)
+      post(
+        inbox,
+        "Relay",
+        `<b>${target.title}</b> · ${target.task.state()}. ${link(target, "Open thread")}`,
+      );
+    else if (
+      target ||
+      /status|update|attention|project|brief|progress|catch me up|working/i.test(text)
+    )
+      post(inbox, "Relay", briefing());
+    else
+      post(
+        inbox,
+        "Relay",
+        `Try a project briefing or start a conversation with an agent.<div class="actions">${button("brief", "Get briefing", "layers")}${button("new", "New chat", "compose")}</div>`,
+      );
+  }
+
+  const starters = [
+    [
+      "Launch plan",
+      "How should we roll out the beta?",
+      "Invite ten customers first. Watch where they stop during setup, then widen access once they can finish without help.",
+      "Send the first ten invites on Monday. Check setup completion on Tuesday and interview anyone who got stuck.",
+    ],
+    [
+      "Pricing page",
+      "What should we change on the pricing page?",
+      "Put the monthly price next to each plan name and show one clear reason to upgrade.",
+      "Try “Free for personal projects. Upgrade for shared workspaces.” Keep the price visible above each button.",
+    ],
+    [
+      "Test strategy",
+      "How should we test a login flow?",
+      "Start with a successful sign-in. Then check a wrong password, a locked account and an expired session.",
+      "Use a fresh browser profile for each case. Verify the redirect after sign-in and confirm a signed-out user can’t revisit private pages.",
+    ],
+    [
+      "Release notes",
+      "Draft release notes for the cart update.",
+      "You can now change item quantities right in your cart and see the total update instantly.",
+      "Adjust quantities and see your new total before checkout.",
+    ],
+  ];
+  function newChat() {
+    const choices = (keys) =>
+      keys
+        .map(
+          (k) =>
+            `<label><input type="radio" name="provider" value="${k}" ${k === "codex" ? "checked" : ""}><span class="${symbol(k)}">${icon(symbol(k))}${providers[k]}</span></label>`,
+        )
+        .join("");
+    modal(
+      "New chat",
+      `<form id="newChat">
+    <fieldset><legend>Use a subscription</legend><div class="providers">${choices(["codex", "claude"])}</div>
+    <details><summary>Optional API chats</summary><p>ChatGPT and Claude require separate API billing in Relay. This demo is free.</p><div class="providers">${choices(["chatgpt", "anthropic"])}</div></details></fieldset>
+    <label>Chat name <small>Optional</small><input name="title" maxlength="48" placeholder="e.g. Beta launch" autocomplete="off"></label>
+    <label>First message<textarea name="prompt" maxlength="250" required placeholder="What would you like to ask?"></textarea></label>
+    <div class="starters">${starters
+      .slice(2)
+      .map(([name], i) => `<button type="button" data-do="starter-${i + 2}">${name}</button>`)
+      .join("")}</div>
+    <button class="primary" type="submit">${icon("send")} Start chat</button>
+    <p class="fine">Sample replies only. Your messages stay in this tab.</p></form>`,
+    );
+    const form = $("#newChat");
+    const field = form.elements.prompt;
+    form.oninput = () => field.setCustomValidity("");
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!field.value.trim()) {
+        field.setCustomValidity("Enter a message or choose an example.");
+        field.reportValidity();
+        return;
+      }
+      createChat(
+        form.elements.provider.value,
+        form.elements.namedItem("title").value.trim(),
+        field.value.trim(),
+      );
+    };
+    form.querySelector("details").ontoggle = (e) => {
+      if (!e.target.open && e.target.querySelector(":checked"))
+        form.elements.provider.value = "codex";
+    };
+  }
+  function createChat(provider, title, prompt, seed = false) {
+    const topic =
+      starters.find((s) => s[1] === prompt) ||
+      (/launch|roll.?out|beta/i.test(prompt)
+        ? starters[0]
+        : /pric/i.test(prompt)
+          ? starters[1]
+          : /login|sign.in/i.test(prompt)
+            ? starters[2]
+            : /release notes|cart/i.test(prompt)
+              ? starters[3]
+              : null);
+    const base = title || topic?.[0] || shorten(prompt.replace(/\s+/g, " "), 36);
+    let name = base;
+    for (let i = 2; chats.some((t) => t.title.toLowerCase() === name.toLowerCase()); i++)
+      name = `${base} (${i})`;
+    const view = newView(chats.length + 2, name, provider);
+    view.topic = topic;
+    view.first = prompt;
+    view.turn = 0;
+    chats.unshift(view);
+    reply(view, prompt);
+    if (!seed) {
+      post(
+        inbox,
+        "Relay",
+        `Started <b>${escapeText(name)}</b> with ${providers[provider]}. ${link(view, "Continue chat")}`,
+      );
+      openView(view);
+    }
+  }
+  function followUp(view) {
+    if (view.turn > 1) return "What was my first question?";
+    if (!view.topic) return "Recap this chat";
+    return [
+      "What’s the first step?",
+      "Show me an example",
+      "How do I verify that?",
+      "Make it shorter",
+    ][starters.indexOf(view.topic)];
+  }
+  function reply(view, prompt) {
+    const first = view.turn === 0;
+    view.turn++;
+    if (!first) {
+      chats = [view, ...chats.filter((c) => c !== view)];
+      if (view === current) {
+        directory();
+        $(".recent").scrollTop = 0;
+      }
+    }
+    view.log.querySelector(".follow")?.remove();
+    post(view, "You", prompt);
+    const subject = escapeText(shorten(view.first, 100));
+    let answer;
+    if (first)
+      answer =
+        view.topic?.[2] ||
+        `I’ll keep this thread focused on “${subject}”. This demo has sample answers for launch plans, pricing, login tests and release notes. Try a recap to see what stays in this chat.`;
+    else if (/first (question|message)|recap|remember|summari[sz]e/i.test(prompt))
+      answer = `You started with “${subject}”${view.topic ? ` We discussed this approach — ${view.topic[2]}` : ""}`;
+    else if (view.turn === 2 && view.topic) answer = view.topic[3];
+    else
+      answer = `Your original request was “${subject}”. Your follow-up stays in this ${providers[view.provider]} thread. Replies here are simulated.`;
+    post(
+      view,
+      "Relay",
+      `<b>${providers[view.provider]}</b> · ${answer}${view.turn <= 2 ? `<div class="actions follow">${button("follow", followUp(view), "undo")}</div>` : ""}`,
+    );
+  }
+  function send(text) {
+    const q = text.trim();
+    if (!q) {
+      if (current.task) current.task.handle("questions");
+      else if (current === inbox)
+        suggestions("Ask Relay", [
+          "What needs my attention?",
+          "Recent chats",
+          "How much have we spent today?",
+        ]);
+      else
+        suggestions(`Reply to ${providers[current.provider]}`, [
+          ...new Set([followUp(current), "Recap this chat"]),
+        ]);
+      return;
+    }
+    input.value = "";
+    if (current.task) return current.task.ask(q);
+    if (current !== inbox) return reply(current, q);
+    const start = q.match(/^new\s+(Claude Code|Codex|ChatGPT|Claude)\s+(.+)$/i);
+    if (start) {
+      const provider = Object.keys(providers).find(
+        (k) => providers[k].toLowerCase() === start[1].toLowerCase(),
+      );
+      const text = start[2],
+        split = text.indexOf("|");
+      if (text.slice(split + 1).trim())
+        return createChat(
+          provider,
+          split < 0 ? "" : text.slice(0, split).trim(),
+          text.slice(split + 1).trim(),
+        );
+    }
+    if (/^new chat$/i.test(q)) return newChat();
+    const resume = q.match(/^continue\s+([^|]+?)(?:\s*\|\s*(.+))?$/i);
+    if (resume) {
+      const match = chats.find((c) => c.title.toLowerCase() === resume[1].trim().toLowerCase());
+      if (match) {
+        if (resume[2]) reply(match, resume[2]);
+        return openView(match);
+      }
+      post(inbox, "Relay", "I couldn’t find that chat. Choose one from Recent chats.");
+      return;
+    }
+    askInbox(q);
+  }
+  function restart() {
+    close();
+    for (const p of projects || []) p.task.stop();
+    current = null;
+    minute = 9 * 60 + 28;
+    inbox = newView("dm", "Relay");
+    chats = [];
+    createChat("claude", "", starters[1][1], true);
+    createChat("codex", "", starters[0][1], true);
+    projects = samples.map((s, i) => newView(i, s.project));
+    projects.forEach(createTask);
+    minute = 9 * 60 + 41;
+    post(inbox, "You", "What needs my attention today?");
+    post(
+      inbox,
+      "Relay",
+      `<b>Atlas</b> needs your approval for the cart update. <b>Claude Code</b> is working on dark mode for <b>Folio</b>.${link(projects[0], "Review Atlas plan")}`,
+    );
+    openView(inbox);
+    window.scrollTo(0, 0);
+  }
+  $("#composer").onsubmit = (e) => {
+    e.preventDefault();
+    send(input.value);
+  };
   document.addEventListener("click", (event) => {
     const key = event.target.closest("[data-do]")?.dataset.do;
     if (!key) return;
     const [action, id] = key.split("-");
-    if (action === "writer" && phase === "plan") {
-      writer = id;
-      reviewer = id === "codex" ? "claude" : "codex";
-      close();
-      actions("");
-      $("#chat .message:last-child .reply").innerHTML = plan();
-      choices();
-      paint();
-    } else if (action === "example") start(Number(id));
+    if (action === "open")
+      return openView([...projects, ...chats].find((v) => v.id === Number(id)));
+    if (action === "starter") {
+      const field = $("#newChat textarea");
+      field.setCustomValidity("");
+      field.value = starters[id][1];
+      field.focus();
+    } else if (action === "questions") send("");
+    else if (action === "follow") reply(current, followUp(current));
+    else if (action === "brief") askInbox("What needs my attention?");
     else if (action === "ask") {
       close();
-      ask(prompts[id]);
-    } else if (["preview", "activity", "checks"].includes(action)) {
-      tab = action;
-      kind = "current";
-      paint();
-      $(`[data-do="${action}"]`).focus({ preventScroll: true });
-    } else handlers[key]?.();
+      send(options[id]);
+    } else if (common[key]) common[key]();
+    else current.task?.handle(key, action, id);
   });
-  start();
+  restart();
 })();
