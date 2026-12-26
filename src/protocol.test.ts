@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { App } from "@slack/bolt";
@@ -333,8 +340,10 @@ it("uses the official local Claude metadata reader for a synthetic existing sess
   vi.stubEnv("HOME", db.root);
   vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
   const sessionId = uid();
-  const cwd = path;
-  const dir = join(db.root, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+  // The SDK indexes the canonical project directory even when the OS uses a symlink for TMPDIR.
+  const cwd = join(db.root, "workspace-alias");
+  symlinkSync(path, cwd, "dir");
+  const dir = join(db.root, ".claude", "projects", realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, "-"));
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, `${sessionId}.jsonl`),
@@ -345,6 +354,8 @@ it("uses the official local Claude metadata reader for a synthetic existing sess
   const id = await linkSession(db, "claude-code", sessionId, false);
   const c = db.get("conversation", id)!;
   expect(c.session).toBe(sessionId);
+  expect(c.importDir).toBe(realpathSync(path));
   await verifyImport(db, c);
+  await expect(verifyImport(db, { ...c, importDir: db.root })).rejects.toThrow("Cannot verify");
   await expect(verifyImport(db, { ...c, session: uid() })).rejects.toThrow("Cannot verify");
 });
