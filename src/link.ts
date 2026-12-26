@@ -34,14 +34,26 @@ export async function syncMac(
   transport: (req: z.infer<typeof request>) => Promise<unknown>,
 ) {
   const id = linkOwner(db);
-  const outgoing = db
-    .all("notice")
+  const notices = db.all("notice");
+  const outgoing = notices
     .filter((x) => x.status === "pending" && !x.upload && x.due <= Date.now())
-    .filter((n) => deliverable(db, n))
-    .slice(0, 20);
+    .slice(0, 20)
+    .filter((n) => !n.launch || db.tx(() => deliverable(db, n)));
+  const track = notices
+    .filter(
+      (n) =>
+        n.launch?.recipient === `mac:${id}` &&
+        !n.launch.closed &&
+        n.launch.expires > Date.now() &&
+        !["posted", "unknown"].includes(n.launch.receipt ?? "") &&
+        (outgoing.includes(n) || n.status === "sent"),
+    )
+    .slice(0, 20)
+    .map((n) => n.id);
   const res = response.parse(
     await transport({
       owner: id,
+      ...(track.length ? { track } : {}),
       ack: db.meta<string[]>("link-ack") ?? [],
       replies: outgoing.map((x) => ({
         id: x.id,
@@ -59,7 +71,17 @@ export async function syncMac(
       halt(db);
       db.put("meta", "seen-halt", res.haltEpoch);
     }
-    for (const n of outgoing) db.put("notice", n.id, { ...n, status: "sent" });
+    for (const n of outgoing) {
+      const current = db.get("notice", n.id);
+      if (current?.status === "pending") db.put("notice", n.id, { ...current, status: "sent" });
+    }
+    for (const { id: key, state } of res.receipts ?? []) {
+      if (!track.includes(key)) continue;
+      const current = db.get("notice", key);
+      if (!current?.launch || current.launch.closed || current.launch.receipt === state) continue;
+      current.launch.receipt = state;
+      db.put("notice", key, current);
+    }
     if (db.meta("halt")) {
       for (const m of res.commands) {
         const key = `done:remote:${m.id}`;

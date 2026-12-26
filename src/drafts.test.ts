@@ -4,9 +4,16 @@ import { join } from "node:path";
 import type { App } from "@slack/bolt";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { simulated } from "./agent.js";
-import { decideDraft, prepareDraft, sendDraft } from "./drafts.js";
+import {
+  decideDraft,
+  draftFeed,
+  prepareDraft,
+  reopenDraft,
+  sendDraft,
+  withdrawDraft,
+} from "./drafts.js";
 import { bindHome } from "./home.js";
-import { syncMac } from "./link.js";
+import { exchange, syncMac } from "./link.js";
 import { handle } from "./router.js";
 import { halt, unlock } from "./safety.js";
 import { flush } from "./slack.js";
@@ -226,3 +233,111 @@ it.skipIf(process.env.RELAY_DOCKER_TEST !== "1")(
   },
   120000,
 );
+
+const rows = () => draftFeed(db, db.all("notice"));
+
+it("shows delivery, prevents withdrawal after confirmation and links to the new task", async () => {
+  const { mock } = app();
+  const v = draft();
+  sendDraft(db, v);
+  expect(rows()).toMatchObject([{ state: "pending", open: true, head: v.head.slice(0, 8) }]);
+  expect(JSON.stringify(rows())).not.toContain("U1");
+  expect(() => reopenDraft(db, v.request)).toThrow();
+  await flush(db, mock);
+  expect(rows()[0].state).toBe("posted");
+  decide(v.request);
+  expect(rows()).toMatchObject([{ state: "confirmed", open: false, task: db.all("task")[0].id }]);
+  expect(() => withdrawDraft(db, v.request)).toThrow();
+  expect(() => reopenDraft(db, v.request)).toThrow();
+  expect(db.all("task")).toHaveLength(1);
+});
+it("keeps a withdrawal even when a Slack response arrives late and suppresses stale queued work", async () => {
+  const { mock, postMessage, update } = app();
+  const a = draft(),
+    b = draft();
+  sendDraft(db, a);
+  sendDraft(db, b);
+  postMessage.mockImplementationOnce(async () => {
+    expect(rows().find((x) => x.id === a.request)?.state).toBe("sending");
+    withdrawDraft(db, a.request);
+    withdrawDraft(db, b.request);
+    return { ts: "42" };
+  });
+  await flush(db, mock);
+  await flush(db, mock);
+  expect(rows().map((r) => r.state)).toEqual(["withdrawn", "withdrawn"]);
+  expect(postMessage).toHaveBeenCalledOnce();
+  expect(update).toHaveBeenCalledOnce();
+  expect(() => decide(a.request)).toThrow();
+  expect(() => decide(b.request)).toThrow();
+  expect(db.all("task")).toEqual([]);
+});
+it("keeps an uncertain delivery closed until explicit withdrawal and only prepares a new preview", async () => {
+  const { mock, postMessage } = app();
+  const v = draft();
+  sendDraft(db, v);
+  postMessage.mockRejectedValueOnce(Error("lost response"));
+  await flush(db, mock);
+  expect(rows()[0].state).toBe("unknown");
+  expect(() => reopenDraft(db, v.request)).toThrow();
+  withdrawDraft(db, v.request);
+  commit();
+  const next = reopenDraft(db, v.request);
+  expect(next).toMatchObject({
+    previous: v.head,
+    prompt: v.prompt,
+    scope: v.scope,
+    agent: v.agent,
+  });
+  expect(next.head).not.toBe(v.head);
+  expect(next.request).not.toBe(v.request);
+  expect(db.all("notice")).toHaveLength(1);
+  db.put("meta", "owner", { ...owner, user: "U9" });
+  expect(rows()).toEqual([]);
+  expect(() => reopenDraft(db, v.request)).toThrow();
+});
+it("distinguishes a mailbox acknowledgement from a Slack receipt and never resends a forwarded draft", async () => {
+  const hub = new Store(mkdtempSync(join(tmpdir(), "relay-drafts-hub-")));
+  try {
+    hub.put("meta", "owner", owner);
+    db.put("meta", "owner", null);
+    vi.stubEnv("RELAY_LINK_OWNER", "T1:U1:D1");
+    db.put("meta", "link-owner", "T1:U1:D1");
+    const v = draft();
+    sendDraft(db, v);
+    const sync = () => syncMac(db, async (req) => exchange(hub, req, true));
+    await sync();
+    expect(rows()[0].state).toBe("forwarded");
+    const { mock, postMessage } = app();
+    await flush(hub, mock);
+    await sync();
+    expect(rows()[0].state).toBe("posted");
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(hub.all("notice")).toHaveLength(1);
+    const second = draft();
+    sendDraft(db, second);
+    await syncMac(db, async (req) => {
+      const response = exchange(hub, req, true);
+      withdrawDraft(db, second.request);
+      return response;
+    });
+    expect(rows().find((r) => r.id === second.request)?.state).toBe("withdrawn");
+    expect(() => db.tx(() => decideDraft(db, second.request, "start"))).toThrow();
+  } finally {
+    hub.db.close();
+    rmSync(hub.root, { recursive: true, force: true });
+  }
+});
+it("reuses an expired brief only with the original subscription agents and current permissions", () => {
+  const v = draft();
+  sendDraft(db, v);
+  vi.useFakeTimers();
+  vi.advanceTimersByTime(600001);
+  expect(rows()[0].state).toBe("expired");
+  expect(reopenDraft(db, v.request).prompt).toBe(v.prompt);
+  vi.stubEnv("RELAY_CLAUDE_MODE", "api");
+  expect(() => reopenDraft(db, v.request)).toThrow(/subscription/);
+  vi.stubEnv("RELAY_CLAUDE_MODE", "subscription");
+  db.put("project", "pine", { ...db.get("project", "pine")!, writes: false });
+  expect(() => reopenDraft(db, v.request)).toThrow(/disabled/);
+});

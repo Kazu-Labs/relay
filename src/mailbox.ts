@@ -11,6 +11,7 @@ export type Mail = z.infer<typeof letter> & {
 };
 export const request = z.object({
   owner,
+  track: z.array(z.uuid()).max(20).optional(),
   ack: z.array(z.string().uuid()).max(20),
   replies: z
     .array(
@@ -29,6 +30,15 @@ export const request = z.object({
 });
 export const response = z.object({
   owner,
+  receipts: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        state: z.enum(["waiting", "posted", "unknown"]),
+      }),
+    )
+    .max(20)
+    .optional(),
   commands: z.array(letter).max(20),
   haltEpoch: z.string().optional(),
   locked: z.boolean().optional(),
@@ -81,13 +91,27 @@ export function exchange(db: Store, value: unknown, enabled = process.env.RELAY_
     for (const reply of req.replies) {
       if (db.meta(`forward:${reply.id}`)) continue;
       if (reply.chat) db.put("meta", `remote:${reply.chat}`, reply.title ?? reply.chat);
-      db.notify(`Mac · ${reply.text}`, {
+      const noticeId = db.notify(`Mac · ${reply.text}`, {
         remote: true,
         remoteChat: reply.chat,
         answerStart: reply.answerStart,
       });
-      db.put("meta", `forward:${reply.id}`, true);
+      db.put("meta", `forward:${reply.id}`, noticeId);
     }
+    // Only a timestamp from Slack proves that a post was accepted. An old
+    // boolean deduplication marker cannot provide that evidence.
+    const receipts = req.track?.flatMap((id) => {
+      const key = db.meta(`forward:${id}`);
+      const n = typeof key === "string" ? db.get("notice", key) : undefined;
+      if (!n?.remote) return [];
+      const state =
+        n.status === "sent" && n.ts
+          ? ("posted" as const)
+          : n.status === "pending" || n.status === "sending"
+            ? ("waiting" as const)
+            : ("unknown" as const);
+      return [{ id, state }];
+    });
     const commands: z.infer<typeof letter>[] = [];
     const pending = db.db
       .prepare(
@@ -111,6 +135,7 @@ export function exchange(db: Store, value: unknown, enabled = process.env.RELAY_
     }
     return {
       owner: req.owner,
+      ...(receipts ? { receipts } : {}),
       commands,
       haltEpoch: db.meta<string>("halt-epoch"),
       locked: !!db.meta("halt"),

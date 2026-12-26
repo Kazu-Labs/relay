@@ -101,6 +101,7 @@ export type Notice = {
     expires: number;
     epoch?: string;
     closed?: string;
+    receipt?: "waiting" | "posted" | "unknown";
   };
   taskDraft?: { project: string; prompt: string; expires: number; epoch?: string };
   projects?: string[];
@@ -120,7 +121,7 @@ export type Notice = {
   answerStart?: boolean;
   due: number;
   attempts: number;
-  status: "pending" | "sending" | "sent" | "unknown";
+  status: "pending" | "sending" | "sent" | "unknown" | "canceled";
   ts?: string;
   upload?: string;
   retired?: boolean;

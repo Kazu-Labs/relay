@@ -16,7 +16,7 @@ import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
 import { clonePublic, discover, enroll } from "./discovery.js";
-import { prepareDraft, sendDraft } from "./drafts.js";
+import { draftFeed, prepareDraft, reopenDraft, sendDraft, withdrawDraft } from "./drafts.js";
 import { bindGitHub } from "./github.js";
 import { briefing, forget, search, transcript } from "./history.js";
 import { metrics, privacy } from "./intelligence.js";
@@ -114,6 +114,7 @@ export function snapshot(db: Store, demo = false) {
     };
   });
   const budgetState = budget(db);
+  const notices = db.all("notice");
   return {
     selected,
     demo,
@@ -153,7 +154,9 @@ export function snapshot(db: Store, demo = false) {
       .all("turn")
       .filter((x) => !["discarded", "done"].includes(x.state))
       .map((t) => ({ id: t.conversation, state: t.state })),
-    unknown: db.all("notice").filter((n) => n.status === "unknown").length,
+    drafts: demo ? [] : draftFeed(db, notices),
+    unknown: notices.filter((n) => n.status === "unknown" || n.launch?.receipt === "unknown")
+      .length,
     events: db.logs().map(({ at, kind, subject }) => ({ at, kind, subject })),
     home: db.root,
     platform: process.platform,
@@ -551,6 +554,8 @@ async function operation(
     );
     return "GitHub preferences saved. Each write still needs separate confirmation.";
   }
+  if (action === "withdrawDraft") return withdrawDraft(db, input);
+  if (action === "reopenDraft") return reopenDraft(db, input);
   if (action === "prepareDraft") return prepareDraft(db, input);
   if (action === "sendDraft") return sendDraft(db, input);
   if (action === "readChecks") return readChecks(db, input);

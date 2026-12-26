@@ -19,6 +19,7 @@ const glyphs = {
   Safety: "M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6",
   Cost: "M3 6h18v14H3zM3 6l14-4v4M21 11h-6v4h6",
   Code: "m7 6-6 6 6 6m10-12 6 6-6 6M14 3 10 21",
+  External: "M7 17 17 7M7 7h10v10",
   Time: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2",
   Stop: "M4 4h16v16H4zM9 9h6v6H9z",
 };
@@ -63,10 +64,72 @@ async function api(action, input, signal) {
   if (!r.ok) throw Error(result);
   return result;
 }
+$("dialog").addEventListener("close", () => {
+  if (!$("dialog").open) $("#details").replaceChildren();
+});
 function modal(body) {
   $("#toast").hidden = true;
   $("#details").innerHTML = body;
   $("dialog").showModal();
+}
+const draftLabels = {
+  pending: "Queued for Slack",
+  sending: "Sending",
+  forwarded: "At cloud mailbox",
+  posted: "In Slack",
+  unknown: "Delivery uncertain",
+  changed: "Project changed",
+  expired: "Expired",
+  dismissed: "Dismissed",
+  withdrawn: "Withdrawn",
+  confirmed: "Task created",
+};
+const needsDraft = (d) => d.open && ["posted", "unknown", "changed"].includes(d.state);
+function draftsPanel(compact = false) {
+  const drafts = data.drafts ?? [];
+  const rows = compact ? drafts.filter((d) => d.open).slice(0, 3) : drafts;
+  if (!rows.length) return "";
+  const row = (d) => {
+    const task = d.task && data.tasks.find((t) => t.id === d.task);
+    const name = data.projects.find((p) => p.id === d.project)?.name ?? d.project;
+    const agent = d.agent === "claude" ? "Claude Code" : "Codex";
+    const access = { inspect: "Read only", write: "Changes", team: "Changes + review" }[d.scope];
+    const detail = {
+      unknown: "Check Slack before preparing another draft. Relay won’t resend this one.",
+      forwarded: "Waiting for Slack delivery confirmation.",
+      changed: "Withdraw this draft and review the latest project settings.",
+      posted:
+        d.scope === "inspect"
+          ? "Start or dismiss in your DM."
+          : "Request approval or dismiss in your DM.",
+    }[d.state];
+    const state = task
+      ? ({
+          approval: "Needs approval",
+          input: "Question",
+          capacity: "At limit",
+          review: "Ready to review",
+          recovery: "Check delivery",
+        }[task.state] ?? task.state[0].toUpperCase() + task.state.slice(1))
+      : draftLabels[d.state];
+    const actions = d.open
+      ? `<a href="${escapeText(d.url)}" target="_blank" rel="noopener noreferrer" class="openDraft">Open Slack ${icon("External")}</a>${compact ? "" : act("Withdraw", "withdrawDraft", d.id)}`
+      : task
+        ? act("View task", "detail", task.id)
+        : d.task
+          ? ""
+          : act("Reuse draft", "reopenDraft", d.id);
+    return `<div class="draftRow">
+      <div class="draftInfo"><small>${escapeText(name)} · ${agent} · ${access}</small>
+      <b>${escapeText(d.title)}</b>
+      ${detail ? `<small>${detail}</small>` : ""}
+      </div>
+      <div class="draftState"><span class="draftBadge ${escapeText(task?.state ?? d.state)}">${escapeText(state)}</span>
+      <small>${d.open ? `Expires ${escapeText(new Date(d.expires).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}` : escapeText(d.task ?? d.head)}</small></div>
+      <div class="draftActions">${actions}</div>
+    </div>`;
+  };
+  return box("Slack drafts", rows.map(row).join(""), compact ? "Tasks" : "");
 }
 const taskRows = (rows) =>
   rows
@@ -253,7 +316,7 @@ function render() {
   );
   const live = d.tasks.filter((t) => ["running", "queued", "stopping"].includes(t.state));
   const stats = [
-    ["Tasks", "Needs you", pending.length],
+    ["Tasks", "Needs you", pending.length + (d.drafts ?? []).filter(needsDraft).length],
     [
       "Activity",
       "Running",
@@ -281,12 +344,13 @@ function render() {
     : "";
   const pages = {
     Overview: () =>
-      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${box("Needs your attention", taskRows(pending.slice(0, 4)), "Tasks")}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${reachability(d)}${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
+      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${draftsPanel(true)}${box("Needs your attention", taskRows(pending.slice(0, 4)), "Tasks")}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${reachability(d)}${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
     Tasks: () =>
       heading(
         "Tasks",
         "Open a task to inspect its evidence. Decisions remain bound to their Slack revision.",
       ) +
+      draftsPanel() +
       box("Project work", taskRows(d.tasks)) +
       box(
         "Chat queue",
@@ -353,7 +417,7 @@ async function refresh(force = true) {
 async function draftTask(id, options = {}) {
   let d;
   try {
-    d = await api("prepareDraft", id);
+    d = await api(options.reuse ? "reopenDraft" : "prepareDraft", id);
     if (options.head && (d.head !== options.head || String(d.updated) !== options.updated))
       throw Error("Project changed. Reopen Checks.");
     if (options.writer && (!d.writes || d.agents.length !== 2))
@@ -370,16 +434,18 @@ async function draftTask(id, options = {}) {
     return;
   }
   const agentName = (a) => (a === "claude" ? "Claude Code" : "Codex");
-  const prompt = options.prompt ?? "";
+  const prompt = d.prompt ?? options.prompt ?? "";
+  const scope = d.scope ?? (options.writer ? "team" : "inspect");
   modal(`<h2>${escapeText(d.name)} · Task draft</h2>
     <small>${escapeText(d.branch)} · ${escapeText(d.head.slice(0, 8))}</small>
-    <p>Send a draft to your paired Slack DM. You decide there whether to start.</p>
+    ${d.previous && d.previous !== d.head ? `<p class="banner">The branch moved from ${escapeText(d.previous.slice(0, 8))} to ${escapeText(d.head.slice(0, 8))}. Review the new commit before sending.</p>` : ""}
+    <p>${options.reuse ? "Review this new draft. Nothing has been sent." : "Send a draft to your paired Slack DM. You decide there whether to start."}</p>
     <form id="sendDraft">
     ${["request", "project", "updated", "head", "epoch", "recipient"].map((k) => `<input type="hidden" name="${k}" value="${escapeText(d[k])}">`).join("")}
     <label>Task<textarea name="prompt" maxlength="1000" required rows="4" placeholder="What should the agent do?">${escapeText(prompt)}</textarea></label>
     <div class="fields">
-    <label>Subscription<select name="agent">${d.agents.map((a) => `<option value="${a.agent}" ${options.writer === a.agent ? "selected" : ""}>${agentName(a.agent)}${a.limited ? " · At limit" : a.ready ? " · Verified" : " · Check login"}</option>`).join("")}</select></label>
-    <label>Access<select name="scope"><option value="inspect">Read only</option>${d.writes ? `<option value="write">Propose changes</option>${d.agents.length === 2 ? `<option value="team" ${options.writer ? "selected" : ""}>Changes + review</option>` : ""}` : ""}</select></label>
+    <label>Subscription<select name="agent">${d.agents.map((a) => `<option value="${a.agent}" ${(d.agent ?? options.writer) === a.agent ? "selected" : ""}>${agentName(a.agent)}${a.limited ? " · At limit" : a.ready ? " · Verified" : " · Check login"}</option>`).join("")}</select></label>
+    <label>Access<select name="scope"><option value="inspect">Read only</option>${d.writes ? `<option value="write" ${scope === "write" ? "selected" : ""}>Propose changes</option>${d.agents.length === 2 ? `<option value="team" ${scope === "team" ? "selected" : ""}>Changes + review</option>` : ""}` : ""}</select></label>
     </div>
     <small id="draftScope"></small>
     <div class="draftFooter"><small>Slack receives the project name, short commit ID, task, agent and access. Expires in 10 minutes.</small>
@@ -409,7 +475,7 @@ async function queueDraft(form, fields) {
     if (!form.isConnected || !$("dialog").open) return;
     modal(`<h2>Draft queued for Slack</h2><p>${result.remote ? "Use the exact confirmation in the DM while your Mac is online." : "Open the DM to start or dismiss your draft."} Nothing has started.</p>
       <small>Expires ${escapeText(when(result.expires))}</small>
-      <p><a class="openDraft" href="${escapeText(result.url)}" target="_blank" rel="noopener noreferrer">Open Slack DM ↗</a></p>`);
+      <div class="line">${act("Track draft", "trackDraft")}<a class="openDraft" href="${escapeText(result.url)}" target="_blank" rel="noopener noreferrer">Open Slack DM ${icon("External")}</a></div>`);
   } finally {
     submit.disabled = false;
   }
@@ -539,6 +605,13 @@ async function click(b) {
     window.scrollTo(0, 0);
     return;
   }
+  if (a === "trackDraft") {
+    $("dialog").close();
+    page = "Tasks";
+    window.scrollTo(0, 0);
+    return refresh();
+  }
+  if (a === "reopenDraft") return draftTask(id, { reuse: true });
   if (a === "draftTask") return draftTask(id);
   if (a === "checks") return checkEditor(await api("readChecks", id));
   if (a === "context") {
@@ -612,6 +685,7 @@ async function click(b) {
   if (a === "briefing")
     return modal(`<h2>Daily briefing</h2><pre>${escapeText(data.briefing)}</pre>`);
   const warn = {
+    withdrawDraft: "Withdraw this draft? It can no longer start work. A copy may remain in Slack.",
     unschedule: "Stop future runs? Existing tasks are unaffected.",
     eraseNote: "Delete this note? Previous requests may retain copies.",
     access: "Change project access? Writes still require approval.",

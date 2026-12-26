@@ -216,7 +216,6 @@ export async function flush(db: Store, app: App) {
       continue;
     }
     if (n.status !== "pending" || n.due > now || (n.routine && quiet)) continue;
-    if (!deliverable(db, n)) continue;
     if ((n.routine || n.upload) && n.ref && !current(db, n.ref)) {
       db.put("notice", n.id, { ...n, status: "sent", retired: true });
       continue;
@@ -259,13 +258,16 @@ export async function flush(db: Store, app: App) {
         ...(buttons.length ? [{ type: "actions" as const, elements: buttons }] : []),
       ];
     });
-    db.tx(() => {
+    const claimed = db.tx(() => {
+      if (!deliverable(db, n)) return false;
       for (const item of group) {
         item.status = "sending";
         item.attempts++;
         db.put("notice", item.id, item);
       }
+      return true;
     });
+    if (!claimed) continue;
     try {
       if (n.upload) {
         if (n.ref && process.env.RELAY_SLACK_SCREENSHOTS !== "1")
@@ -302,18 +304,34 @@ export async function flush(db: Store, app: App) {
             const d = db.get("decision", key(item.ref));
             if (d) db.put("decision", key(item.ref), { ...d, ts });
           }
+          if (item.launch) {
+            const latest = db.get("notice", item.id);
+            if (!latest?.launch) continue;
+            item.launch = latest.launch;
+          }
           item.status = "sent";
           db.put("notice", item.id, { ...item, ts, retired: group.length > 1 });
         }
       });
     } catch (e) {
       const retry = (e as { retryAfter?: number }).retryAfter;
-      for (const n of group) {
-        n.status = retry && n.attempts < 5 ? "pending" : "unknown";
-        n.due = Date.now() + Math.max(Number(retry || 0), 2 ** n.attempts) * 1000;
-        db.put("notice", n.id, n);
-        db.log(`delivery-${n.status}`, n.id, errorText(e));
-      }
+      db.tx(() => {
+        for (const n of group) {
+          if (n.launch) {
+            const latest = db.get("notice", n.id);
+            if (!latest?.launch) continue;
+            n.launch = latest.launch;
+          }
+          n.status = n.launch?.closed
+            ? "canceled"
+            : retry && n.attempts < 5
+              ? "pending"
+              : "unknown";
+          n.due = Date.now() + Math.max(Number(retry || 0), 2 ** n.attempts) * 1000;
+          db.put("notice", n.id, n);
+          db.log(`delivery-${n.status}`, n.id, errorText(e));
+        }
+      });
       break;
     }
   }

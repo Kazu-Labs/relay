@@ -37,6 +37,20 @@ Choose **Checks** beside a project. Confirm the branch and commit, then click **
 
 Sending the draft uses no model calls. Starting uses your coding subscription. Stale drafts require a fresh preview. If delivery is uncertain, check the DM before sending another. You can also begin directly in Slack with **New task**.
 
+## Track or withdraw a Slack draft
+
+Choose **Track draft** after sending or open **Tasks → Slack drafts**. Overview shows up to three open drafts. Tasks shows all open drafts and the six most recent closed drafts. **View task** opens the resulting task, including its approval or review state.
+
+| Status | What to do |
+| --- | --- |
+| Queued for Slack or Sending | Wait for delivery. Keep Relay running. |
+| At cloud mailbox | The mailbox has the draft. Check your DM while Relay waits for a Slack receipt. Older cloud installations need the updated Worker to report receipts. |
+| In Slack | Slack accepted the post. Open the DM to start, request approval or dismiss it. |
+| Delivery uncertain | Check the DM. Withdraw the draft before replacing it. Relay will not automatically resend it. |
+| Project changed | Review the latest project settings before preparing a replacement. |
+
+**Withdraw** prevents a draft from starting a task even if a message arrives later. Copies can remain in Slack or the cloud mailbox. If Slack confirmation already created a task, use the task controls instead. **Reuse draft** opens a fresh preview of an expired, dismissed or withdrawn request on the current commit. Check the commit, agent, and access before choosing **Send draft to Slack** again.
+
 ## Make a project easy to find
 
 Use **Projects → Context** to set a goal and aliases such as *website, portfolio*. Goals go to project agents. In Slack, send “Let’s work on my portfolio”, then “Remember that we prefer a simple background”. A project stays selected for 30 minutes. The next supported task request opens a draft you can review. Use **Memory** to inspect, edit, share or delete individual notes. Edited notes return to private.

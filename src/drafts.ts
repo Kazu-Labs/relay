@@ -119,31 +119,29 @@ export function sendDraft(db: Store, input: unknown) {
       scope: draft.scope,
       agent: draft.agent,
     });
-    const [, team, , channel] = draft.recipient.split(":");
+
     return {
-      url: `https://app.slack.com/client/${team}/${channel}`,
+      url: draftUrl(draft),
       expires: draft.expires,
       remote,
     };
   });
 }
 
-// Called just before delivery. A delayed or superseded draft must not leak into another DM.
+// Check the current row inside the delivery transaction. An older snapshot
+// may predate a withdrawal made while Slack was handling another notice.
 export function deliverable(db: Store, n: Notice) {
   if (!n.launch) return true;
+  const current = db.get("notice", n.id);
+  if (!current?.launch || current.status !== "pending" || current.launch.closed) return false;
   try {
-    validate(db, n.launch);
+    validate(db, current.launch);
     return true;
   } catch {
-    db.tx(() => {
-      db.put("notice", n.id, {
-        ...n,
-        status: "sent",
-        retired: true,
-        launch: { ...n.launch!, closed: "expired" },
-      });
-      db.log("draft-expired", n.id);
-    });
+    current.status = "canceled";
+    current.launch.closed = "expired";
+    db.put("notice", current.id, current);
+    db.log("draft-expired", current.id);
     return false;
   }
 }
@@ -192,4 +190,94 @@ export function remoteDraft(db: Store, id: string, text: string) {
     throw Error("Use the exact draft command in your paired Slack DM.");
   decideDraft(db, options[0].id, match[1] === "start" ? "start" : "dismiss");
   return true;
+}
+
+function draftUrl(draft: Draft) {
+  const [, team, , channel] = draft.recipient.split(":");
+  return `https://app.slack.com/client/${team}/${channel}`;
+}
+function expired(db: Store, d: Draft) {
+  return d.expires <= Date.now() || d.epoch !== (db.meta("halt-epoch") ?? "");
+}
+
+function draftState(db: Store, n: Notice, d: Draft) {
+  if (d.closed) return d.closed.startsWith("R-") ? "confirmed" : d.closed;
+  if (expired(db, d)) return "expired";
+  const project = db.get("project", d.project);
+  if (!project || project.paused || project.updated !== d.updated) return "changed";
+  if (n.status === "unknown" || d.receipt === "unknown") return "unknown";
+  if (n.status === "pending") return "pending";
+  if (n.status === "sending") return "sending";
+  if (d.recipient.startsWith("mac:")) return d.receipt === "posted" ? "posted" : "forwarded";
+  return n.status === "sent" && n.ts ? "posted" : "unknown";
+}
+
+export function draftFeed(db: Store, notices: Notice[]) {
+  if (db.meta("revoked")) return [];
+  let target: string;
+  try {
+    target = recipient(db);
+  } catch {
+    return [];
+  }
+  const rows = notices
+    .flatMap((n) => {
+      const d = n.launch;
+      if (!d || d.recipient !== target) return [];
+      const state = draftState(db, n, d);
+      const open = !d.closed && !expired(db, d);
+      const task = state === "confirmed" ? d.closed : undefined;
+      return [
+        {
+          id: n.id,
+          project: d.project,
+          title: redact(d.prompt).replace(/\s+/g, " ").slice(0, 140),
+          agent: d.agent,
+          scope: d.scope,
+          head: d.head.slice(0, 8),
+          expires: d.expires,
+          state,
+          open,
+          task,
+          url: draftUrl(d),
+        },
+      ];
+    })
+    .reverse();
+  return [...rows.filter((r) => r.open), ...rows.filter((r) => !r.open).slice(0, 6)];
+}
+
+function ownedDraft(db: Store, input: unknown) {
+  const n = db.get("notice", z.uuid().parse(input));
+  if (!n?.launch || db.meta("revoked") || n.launch.recipient !== recipient(db))
+    throw Error("This draft isn’t available in the current Slack profile.");
+  return { n, d: n.launch };
+}
+
+export function withdrawDraft(db: Store, input: unknown) {
+  return db.tx(() => {
+    const { n, d } = ownedDraft(db, input);
+    if (d.closed || expired(db, d))
+      throw Error("Draft already closed. Check Tasks for any work that started.");
+    d.closed = "withdrawn";
+    if (n.status === "pending") n.status = "canceled";
+    db.put("notice", n.id, n);
+    db.log("draft-withdrawn", n.id, { project: d.project });
+    return "Draft withdrawn. Any copy in Slack can no longer start work.";
+  });
+}
+
+export function reopenDraft(db: Store, input: unknown) {
+  const { d } = ownedDraft(db, input);
+  if (d.closed?.startsWith("R-") || (!d.closed && !expired(db, d)))
+    throw Error("Check the existing task or withdraw the active draft first.");
+  const next = prepareDraft(db, d.project);
+  if (
+    !next.agents.some((x) => x.agent === d.agent) ||
+    (d.scope === "team" && next.agents.length !== 2)
+  )
+    throw Error("Restore the original subscription settings or prepare a new task.");
+  if (d.scope !== "inspect" && !next.writes)
+    throw Error("Proposals are disabled. Review project access first.");
+  return { ...next, prompt: d.prompt, agent: d.agent, scope: d.scope, previous: d.head };
 }

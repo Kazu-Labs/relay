@@ -97,7 +97,7 @@ const exchange = (data = {}, key = token) =>
   });
 async function waitFor(fn) {
   for (let i = 0; i < 100; i++) {
-    if (fn()) return;
+    if (await fn()) return;
     await sleep(150);
   }
   throw Error(`Timed out: ${JSON.stringify({ posts, calls })}`);
@@ -159,6 +159,14 @@ try {
     assert.deepEqual((await (await exchange(packet)).json()).commands, []);
   await waitFor(() => posts.some((x) => x.text.includes("native response")));
   const remote = posts.find((x) => x.text.includes("native response"));
+  const tracked = packet.replies[0].id;
+  await waitFor(async () => {
+    const receipt = await (await exchange({ track: [tracked, randomUUID()] })).json();
+    if (receipt.receipts?.[0]?.state !== "posted") return false;
+    assert.deepEqual(receipt.receipts, [{ id: tracked, state: "posted" }]);
+    return true;
+  });
+  assert.equal(posts.filter((x) => x.text.includes("native response")).length, 1);
   await send("home");
   await waitFor(() =>
     posts.some((x) => x.text.includes("Last Mac contact") && x.text.includes("Trip")),

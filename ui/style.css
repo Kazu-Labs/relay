@@ -634,3 +634,44 @@ dialog #sendDraft { text-align: left; }
 #sendDraft [role=alert] { color: #8a3917; }
 .openDraft { color: #154435; font-weight: 600; }
 #saveChecks [role=status] > button { margin-top: 10px; }
+
+.draftRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  font-size: 14px;
+}
+.draftRow:last-child { padding-bottom: 2px; }
+.draftInfo { flex: 1 1 230px; min-width: 0; overflow-wrap: anywhere; }
+.draftInfo b { display: block; margin: 4px 0; font-weight: 600; }
+.draftState { display: grid; gap: 6px; justify-items: start; }
+.draftBadge {
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 20px;
+  background: var(--wash);
+  color: var(--dim);
+  padding: 4px 10px;
+}
+.draftBadge.posted, .draftBadge.accepted { background: #e1f4ea; color: #134937; }
+.draftBadge.unknown, .draftBadge.changed, .draftBadge.approval, .draftBadge.input, .draftBadge.recovery { background: #ffedd0; color: #794b1a; }
+.draftActions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.openDraft { display:inline-flex; align-items:center; gap:3px; }
+.openDraft svg { width:16px; height:16px; }
+.draftActions .openDraft { font-size: 13px; text-decoration: none; }
+.draftActions .openDraft:hover { text-decoration: underline; }
+@media (max-width: 580px) {
+  .draftRow { gap: 10px; justify-content: space-between; }
+  .draftInfo { flex-basis: 100%; }
+  .draftActions { gap: 10px; }
+}
+@media (min-width: 1060px) {
+  #content > article > .draftRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 132px 210px;
+  }
+  #content > article > .draftRow .draftActions { justify-content: flex-end; }
+}

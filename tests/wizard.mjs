@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dashboard, snapshot } from "../dist/control.js";
+import { decideDraft, prepareDraft, sendDraft } from "../dist/drafts.js";
 import { Store } from "../dist/store.js";
 import { git } from "../dist/workspace.js";
 import { chromium } from "../runner/node_modules/playwright-core/index.mjs";
@@ -248,19 +249,62 @@ try {
     assert.equal(clean.all("notice").length, 1);
     assert.equal(clean.all("notice")[0].status, "pending");
     assert.equal(clean.all("task").length, 0);
+    await button("Track draft");
+    await page.getByText("Queued for Slack", { exact: true }).waitFor();
+    const original = clean.all("notice")[0];
+    clean.put("notice", original.id, { ...original, ts: "42", status: "sent" });
+    await button("Overview");
+    await page.getByText("In Slack", { exact: true }).waitFor({ timeout: 8000 });
+    await button("Tasks");
+    await page.getByRole("button", { name: "Withdraw", exact: true }).waitFor();
+    await shot("deliveries");
+    page.once("dialog", (d) => d.accept());
+    await button("Withdraw");
+    await page.getByText("Withdrawn", { exact: true }).waitFor();
+    assert.equal(clean.all("task").length, 0);
+    assert.equal(clean.get("notice", original.id).launch.closed, "withdrawn");
+    await button("Reuse draft");
+    await page.locator("dialog[open] #sendDraft").waitFor();
+    assert.equal(await page.inputValue("#sendDraft textarea"), original.launch.prompt);
+    assert.notEqual(await page.inputValue("#sendDraft [name=request]"), original.id);
     await button("Close");
+    assert.equal(clean.all("notice").length, 1);
+    await button("Projects");
     page.once("dialog", (d) => d.accept());
     await button("Allow proposals");
     await page.getByRole("button", { name: "Make read-only" }).waitFor();
     await button("Workflows");
     await page.fill("#compose input[name=brief]", "Improve the mobile header");
     await button("Prepare Slack draft");
+    await page.locator("dialog[open] #sendDraft").waitFor();
     assert.equal(await page.inputValue("#sendDraft [name=scope]"), "team");
     assert.equal(await page.inputValue("#sendDraft [name=agent]"), "claude");
     await page.getByText(/Codex reviews the brief/).waitFor();
     await shot("team-draft");
+    clean.put("meta", "heartbeat", Date.now());
+    await button("Send draft to Slack");
+    await page.getByText("Draft queued for Slack").waitFor();
+    const team = clean.all("notice").at(-1);
+    clean.put("notice", team.id, { ...team, ts: "43", status: "sent" });
+    clean.tx(() => decideDraft(clean, team.id, "start", "43"));
+    const check = prepareDraft(clean, "website");
+    sendDraft(clean, {
+      ...check,
+      prompt: "Check the keyboard navigation on the pricing page",
+      scope: "inspect",
+      agent: "codex",
+    });
+    clean.put("notice", check.request, {
+      ...clean.get("notice", check.request),
+      ts: "44",
+      status: "sent",
+    });
+    await button("Track draft");
+    await page.getByText("Needs approval", { exact: true }).waitFor();
+    await shot("draft-history");
+    await button("View task");
+    await page.getByText(/Approve in Slack only after review/).waitFor();
     await button("Close");
-    assert.equal(clean.all("notice").length, 1);
     await button("Memory");
     await page.fill("#newNote [name=text]", "First preference");
     await button("Save privately");
