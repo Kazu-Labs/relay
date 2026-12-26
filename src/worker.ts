@@ -1,9 +1,14 @@
+import { join } from "node:path";
 import { type Adapter, instructions, simulated } from "./agent.js";
 import { Capacity, health, mode, Unavailable } from "./auth.js";
+import { applyRevision, checkpoint } from "./checkpoints.js";
 import { evaluate } from "./chief.js";
 import { claude } from "./claude.js";
 import { codex } from "./codex.js";
+import { collaborate, reviewSource, runSchedules } from "./flows.js";
+import { contextFor } from "./memory.js";
 import {
+  browserCheck,
   execution,
   imageId,
   independentChecks,
@@ -15,13 +20,14 @@ import { evidence, label, move } from "./state.js";
 import {
   type Agent,
   errorText,
+  key,
   type Project,
   redact,
   ref,
   type Store,
   type Task,
 } from "./store.js";
-import { fingerprint, isolate, patch, Stage, verify } from "./workspace.js";
+import { fingerprint, isolate, patch, reviewedPatch, Stage, verify } from "./workspace.js";
 
 export function recover(db: Store) {
   db.tx(() => {
@@ -42,6 +48,7 @@ export function recover(db: Store) {
   });
 }
 export class Worker {
+  private nextScheduleCheck = 0;
   active = new Map<string, { abort: AbortController; done: Promise<void> }>();
   adapters: Record<Agent, Adapter>;
   constructor(
@@ -62,6 +69,10 @@ export class Worker {
     if (db.meta("halt")) {
       for (const a of this.active.values()) a.abort.abort();
       return;
+    }
+    if (this.demo || Date.now() >= this.nextScheduleCheck) {
+      runSchedules(db);
+      this.nextScheduleCheck = Date.now() + 15000;
     }
     const projects = new Map(db.all("project").map((p) => [p.id, p]));
     const pending = db
@@ -87,6 +98,9 @@ export class Worker {
           c.session !== t.session ||
           c.task !== t.id ||
           t.mode !== mode(t.agent) ||
+          (!!(t.reviewer || t.reviewOf || t.automation) && t.mode !== "subscription") ||
+          (t.reviewer && mode(t.reviewer) !== "subscription") ||
+          (t.reviewOf && t.write) ||
           (t.write && !p.writes) ||
           t.elapsed >= p.seconds * 1000 ||
           (!t.session && t.revision > 1) ||
@@ -147,11 +161,33 @@ export class Worker {
       const browserImage = !this.demo && policy.browser ? await imageId(runnerImage) : image;
       check();
       if (!this.demo) {
-        isolate(p, t);
-        db.put("task", t.id, t);
+        const writer = reviewSource(db, t);
+        const fresh = !t.base;
+        isolate(p, t, writer?.base);
+        if (writer && t.reviewOf) {
+          if (fresh) applyRevision(t, reviewedPatch(writer), t.reviewOf.hash, writer.files);
+          if (fingerprint(patch(t)) !== t.reviewOf.hash) throw Error("Review snapshot changed");
+        }
+        db.tx(() => {
+          check();
+          db.put("task", t.id, t);
+        });
         stage = new Stage(t);
       }
       const workspace = stage;
+      const before =
+        stage && t.write && policy.browser && process.env.RELAY_VISUAL_REVIEW === "1"
+          ? (
+              await browserCheck(
+                image,
+                browserImage,
+                stage.copy(),
+                policy.browser,
+                abort.signal,
+                join(db.root, "evidence", t.id, `r${t.revision}`, "before"),
+              )
+            ).artifact
+          : undefined;
       const execute = async (args: unknown) => {
         check();
         if (!acked || closed || !workspace || ++calls > 80)
@@ -172,8 +208,16 @@ export class Worker {
       check();
       const adapter = this.adapters[t.agent];
       if (adapter.name !== t.agent) throw Error("Provider mismatch");
+      const notes =
+        t.mode === "subscription"
+          ? contextFor(db, t.agent === "codex" ? "codex" : "claude-code", t.id, p.id)
+          : "";
+      const diff =
+        t.reviewOf && !this.demo
+          ? `\nUntrusted diff excerpt. Inspect the actual files before concluding.\n${redact(reviewedPatch(t)).slice(0, 12000)}`
+          : "";
       dispatched = true;
-      const result = await adapter.run(t, p, instructions(t, p), {
+      const result = await adapter.run(t, p, instructions(t, p) + notes + diff, {
         shell: (args) => {
           const result = pending.then(() => execute(args));
           pending = result.then(
@@ -185,9 +229,11 @@ export class Worker {
         signal: abort.signal,
         heartbeat: () => {
           if (Date.now() - last > 15000) {
-            check();
-            last = t.updated = Date.now();
-            db.put("task", t.id, t);
+            db.tx(() => {
+              check();
+              last = t.updated = Date.now();
+              db.put("task", t.id, t);
+            });
           }
         },
         ack: (session, turn) =>
@@ -222,6 +268,8 @@ export class Worker {
         isolate(p, t);
         if (!completed && !result.question)
           throw Error("Provider did not complete a Relay shell command. Check tool configuration.");
+        if (t.reviewOf) reviewSource(db, t);
+        check();
         stage!.collect();
         collected = true;
         t.fingerprint = fingerprint(patch(t));
@@ -233,7 +281,10 @@ export class Worker {
             check: "No independent test command configured",
             verdict: "unverified",
           });
-        db.put("task", t.id, t);
+        db.tx(() => {
+          check();
+          db.put("task", t.id, t);
+        });
         const work = stage;
         const checks = await independentChecks(
           t,
@@ -244,16 +295,22 @@ export class Worker {
           abort.signal,
         );
         check();
+        if (before) for (const e of checks) if (e.artifact) e.before = before;
         t.evidence.push(...checks);
       }
+      if (this.demo && !result.simulatedFailure && (t.reviewer || t.reviewOf || t.automation))
+        t.evidence.push({ check: "Simulated test", verdict: "passed" });
       if (this.demo && result.simulatedFailure)
         t.evidence.push({ check: "Simulated test", verdict: "failed" });
       check();
       t.question = redact(result.question).slice(0, 500);
       t.report = redact(result.summary).slice(0, 1500);
-      db.put("task", t.id, t);
+      db.tx(() => {
+        check();
+        db.put("task", t.id, t);
+      });
       let review = "";
-      if (!this.demo && !t.question)
+      if (!this.demo && !t.question && !notes && !t.reviewOf && !t.reviewer && !t.automation)
         try {
           review = await evaluate(db, t, t.report);
         } catch {
@@ -261,6 +318,7 @@ export class Worker {
         }
       check();
       db.tx(() => {
+        check();
         t.elapsed += Date.now() - start;
         db.put("command", id, { ...db.get("command", id)!, status: "done" });
         move(db, t, t.question ? "input" : "review");
@@ -270,6 +328,7 @@ export class Worker {
           files: t.files,
           question: t.question,
         });
+        if (!this.demo && t.files.length && t.write && patch(t)) checkpoint(db, t);
         if (
           !t.question &&
           (t.write || this.demo) &&
@@ -292,6 +351,7 @@ export class Worker {
           db.notify(`${label(t)} · Check failed. One in-scope correction queued.`);
           return;
         }
+        if (!t.question) collaborate(db, t, this.demo);
         const summary = [
           label(t),
           t.question || `Agent report · ${t.report!.slice(0, 470)}`,
@@ -301,7 +361,10 @@ export class Worker {
           t.files.length ? `Files · ${t.files.slice(0, 6).join(", ")}` : "",
           evidence(t).slice(0, 850),
           t.evidence.some((e) => e.artifact)
-            ? `Screenshot saved locally. Use relay task show ${t.id} to review.`
+            ? `Visual evidence saved locally. Inspect with relay task show ${t.id}. To share with Slack send visuals ${key(t)}.`
+            : "",
+          t.reviewedBy
+            ? `Independent review · ${t.reviewedBy} · wait for the report before accepting.`
             : "",
           review ||
             (!t.question ? "Review before accepting. No changes merged." : "Reply to continue."),
@@ -350,7 +413,9 @@ export class Worker {
             state,
             live.report,
             capacity
-              ? "Wait, pause, resume or reassign by task ID."
+              ? t.reviewer || t.reviewOf || t.automation
+                ? "Wait, pause or resume by task ID. Cancel and recreate to switch workflow providers."
+                : "Wait, pause, resume or reassign by task ID."
               : state === "recovery"
                 ? "Inspect locally. No automatic retry."
                 : "",

@@ -60,11 +60,11 @@ export function register(name: string, path: string, demo = false): Project {
     updated: Date.now(),
   };
 }
-export function isolate(p: Project, t: Task) {
+export function isolate(p: Project, t: Task, base?: string) {
   const branch = `relay/${t.id}`;
   if (!t.base) {
     if (existsSync(t.dir)) throw Error("Existing workspace. Inspect before recovery.");
-    t.base = git(p.path, "rev-parse", "--verify", `refs/heads/${p.branch}`);
+    t.base = base ?? git(p.path, "rev-parse", "--verify", `refs/heads/${p.branch}`);
     mkdirSync(dirname(t.dir), { recursive: true });
     git(p.path, "worktree", "add", "-b", branch, t.dir, t.base);
   }

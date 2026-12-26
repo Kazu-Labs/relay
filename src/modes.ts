@@ -92,6 +92,7 @@ export function cloudRequest(path: "/exchange" | "/import") {
     mode("codex") !== "subscription" ||
     mode("claude") !== "subscription" ||
     [
+      process.env.RELAY_GEMINI_API_KEY,
       process.env.RELAY_CHATGPT_API_KEY,
       process.env.RELAY_OPENAI_API_KEY,
       process.env.RELAY_ANTHROPIC_API_KEY,

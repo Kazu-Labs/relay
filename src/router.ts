@@ -1,9 +1,13 @@
-import { join } from "node:path";
 import { Capacity, day, mode, Unavailable, usage } from "./auth.js";
 import { type Part, propose, readOnly } from "./chief.js";
 import { chatHelp, routeChat } from "./conversations.js";
+import { externalControl } from "./extensions.js";
+import { flowControl, make, reviewed } from "./flows.js";
 import { briefing, historyControl } from "./history.js";
+import { insights } from "./insights.js";
+import { metrics, privacy } from "./intelligence.js";
 import { routeMac } from "./link.js";
+import { memoryControl } from "./memory.js";
 import { safetyControl } from "./safety.js";
 import { current, describe, details, move, queue, stop } from "./state.js";
 import {
@@ -15,7 +19,6 @@ import {
   ref,
   type Store,
   type Task,
-  uid,
 } from "./store.js";
 import { reviewedPatch } from "./workspace.js";
 
@@ -71,33 +74,6 @@ function projectPause(db: Store, p: Project, paused: boolean) {
       : " · queue released. Resume paused tasks by ID.")
   );
 }
-function make(db: Store, p: Project, part: Part, agent: Task["agent"], write: boolean) {
-  let id: string;
-  do {
-    id = `R-${uid().slice(0, 8)}`;
-  } while (db.get("task", id));
-  const t: Task = {
-    id,
-    project: p.id,
-    agent,
-    state: "queued",
-    revision: 1,
-    epoch: 0,
-    brief: [part.text],
-    criteria: part.criteria.length ? part.criteria : [part.text],
-    write,
-    executor: "sandbox",
-    dir: join(db.root, "work", id),
-    files: [],
-    elapsed: 0,
-    corrections: 0,
-    evidence: [],
-    created: Date.now(),
-    updated: Date.now(),
-  };
-  queue(db, t);
-  return t;
-}
 const help =
   "Try “Ask Codex to review Hima Games”, “status”, “usage”, “pause Denwa”, “details R-…”, “accept R-…”, “rule add Denwa | Always require consent”. Reply in a report thread or include a task ID to revise it.";
 function route(db: Store, m: Message, part: Part, bound?: Ref) {
@@ -106,7 +82,7 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
   const show = (t: Task) => reply(describe(t), t);
   if (/^help$/i.test(s))
     return reply(
-      `${chatHelp}\n${help}\nTry “search pricing”, “handoff C-ID to Claude | Review”, “briefing” or “emergency stop”.`,
+      `${chatHelp}\n${help}\nTry “search pricing”, “handoff C-ID to Claude | Review”, “briefing” or “emergency stop”. Send “workflow”, “memory” or “templates” for subscription workflows.`,
     );
   if (/\b(usage|quota|spent|how much|close to (?:its |the )?limit)\b/i.test(s))
     return reply(usage(db));
@@ -291,6 +267,10 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     agent !== t.agent &&
     /\b(?:claude|codex)\b/i.test(s)
   ) {
+    if (t.reviewOf || t.reviewer || t.automation)
+      return reply(
+        "This workflow pins the provider. Cancel and create a new workflow to change it.",
+      );
     const next = make(
       db,
       p,
@@ -356,6 +336,9 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     /^(accept|looks good|keep it|yes)(?:[,.! ]*(?:go ahead|R-[a-f0-9]{8}))?[.! ]*$/i.test(s) &&
     t.state === "review"
   ) {
+    if (t.reviewer && t.base) reviewedPatch(t);
+    if (!reviewed(db, t))
+      return reply("Wait for a current independent review or cancel and start another task.");
     move(db, t, "accepted");
     return reply(`Accepted ${t.id}. No merge or deployment.\n${details(t)}`, t);
   }
@@ -373,6 +356,16 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     (agent && /\b(codex|claude)\b/i.test(s) && agent !== t.agent)
   )
     return reply(`Please clarify the change for ${t.id}.`);
+  if (t.reviewer && (readOnly(s) || part.readOnly))
+    return reply("Request a scoped implementation change or start a separate read-only review.");
+  if (t.reviewer) {
+    const child = t.reviewedBy && db.get("task", t.reviewedBy);
+    if (child && ["running", "stopping", "queued"].includes(child.state))
+      return reply("Wait for or cancel the independent review first.");
+    t.reviewedBy = undefined;
+  }
+  if (t.reviewOf && t.state !== "input")
+    return reply(`Use address ${key(t)} to request changes from the original writer.`);
   t.brief.push(s);
   t.revision++;
   t.criteria.push(...part.criteria);
@@ -393,11 +386,93 @@ export async function handle(db: Store, m: Message, demo = false) {
     })
   )
     return;
+  if (await externalControl(db, m, demo)) return;
   const follow = /^continue\s+(R-[a-f0-9]{8})\s*\|\s*([\s\S]+)$/i.exec(m.text.trim());
   if (
     !m.ref &&
     db.tx(() => {
-      if (db.meta(`done:${m.id}`)) return true;
+      if (db.meta(`done:${m.id}`) || db.meta("halt")) return true;
+      if (!m.thread) {
+        try {
+          if (memoryControl(db, m)) {
+            db.put("meta", `done:${m.id}`, true);
+            return true;
+          }
+          const text = m.text.trim();
+          const voice = /^voice (codex|claude-code) ([a-f0-9]{12})$/.exec(text);
+          if (/^voice\b/i.test(text)) {
+            const ticket = `voice:${voice?.[2]}`;
+            const saved = db.meta<{ text: string; expires: number }>(ticket);
+            if (voice && saved && saved.expires > Date.now()) {
+              db.db.prepare("DELETE FROM records WHERE kind='meta' AND id=?").run(ticket);
+              routeChat(db, { ...m, text: `new ${voice[1]} Voice | ${saved.text}` }, demo);
+            } else db.notify("Transcript missing or expired.");
+            db.put("meta", `done:${m.id}`, true);
+            return true;
+          }
+          const visual = /^visuals (R-[a-f0-9]{8}:\d+:\d+)$/.exec(text);
+          if (visual) {
+            const t = db.get("task", visual[1].split(":")[0]);
+            const proof = t?.evidence.find((e) => e.artifact);
+            if (
+              !t ||
+              !proof ||
+              t.state !== "review" ||
+              key(t) !== visual[1] ||
+              !db.meta("owner") ||
+              db.meta(`visuals:${visual[1]}`) ||
+              process.env.RELAY_SLACK_SCREENSHOTS !== "1"
+            )
+              db.notify("Use a current, unshared review with local Slack uploads enabled.");
+            else {
+              for (const [kind, path] of Object.entries({
+                before: proof.before,
+                after: proof.artifact,
+                recording: proof.video,
+              }))
+                if (path)
+                  db.notify(
+                    `${t.id}-r${t.revision}-${kind}.${kind === "recording" ? "mp4" : "png"}`,
+                    { upload: path, ref: ref(t) },
+                  );
+              db.put("meta", `visuals:${visual[1]}`, true);
+            }
+            db.put("meta", `done:${m.id}`, true);
+            return true;
+          }
+          const special = /^metrics$/i.test(text)
+            ? metrics(db)
+            : /^privacy$/i.test(text)
+              ? privacy(db)
+              : /^insights\b/i.test(text)
+                ? demo
+                  ? "Repository inspection requires a registered real project."
+                  : insights(db, text.split(" ")[1])
+                : /^checkpoints?\b/i.test(text)
+                  ? db
+                      .all("checkpoint")
+                      .map((c) => `${c.id} · ${c.task} · ${new Date(c.at).toISOString()}`)
+                      .join("\n") || "No checkpoints."
+                  : /^rollback\b/i.test(text)
+                    ? "Use relay rollback K-ID --confirm locally to restore to a fresh worktree."
+                    : /^visuals\b/i.test(text)
+                      ? "Use visuals R-ID:revision:epoch from a current review."
+                      : flowControl(db, text, m.received);
+          if (special !== undefined) {
+            const linked =
+              /^(?:team|address|template |build |implement |have )/i.test(text) &&
+              special.match(/ · (R-[a-f0-9]{8}) r/);
+            const task = linked ? db.get("task", linked[1]) : undefined;
+            db.notify(special, task ? { ref: ref(task) } : {});
+            db.put("meta", `done:${m.id}`, true);
+            return true;
+          }
+        } catch (e) {
+          db.notify(errorText(e));
+          db.put("meta", `done:${m.id}`, true);
+          return true;
+        }
+      }
       if (
         !m.thread &&
         /^(?:briefing|summarize (?:what happened )?(?:while i was asleep|overnight)|what (?:happened|changed) overnight|show me (?:everything )?waiting for (?:my )?approval)[?.!]*$/i.test(

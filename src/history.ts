@@ -1,5 +1,6 @@
 import { day, usage } from "./auth.js";
 import type { Conversation, Turn } from "./chat-core.js";
+import { advice } from "./intelligence.js";
 import { type Journal, type Message, redact, uid } from "./journal.js";
 
 export function transcript(db: Journal, c: Conversation, turns: Turn[] = db.all("turn")) {
@@ -77,7 +78,7 @@ export function prune(db: Journal, now = Date.now()) {
     db.put("meta", "prune-next", now + 3600000);
     db.db
       .prepare(
-        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%') AND json_extract(value,'$.expires')<?",
+        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%') AND json_extract(value,'$.expires')<?",
       )
       .run(now);
     if (!Number.isInteger(days) || days < 1) return;
@@ -248,6 +249,7 @@ export function briefing(db: Journal, now = Date.now()) {
           .join(" — "),
       ),
     stalled.length ? `Quiet for 3+ days · ${stalled.map((p) => p.name).join(", ")}` : "",
+    advice(db, open, now),
     usage(db).split("\n")[0],
   ]
     .filter(Boolean)

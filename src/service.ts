@@ -3,13 +3,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { health } from "./auth.js";
+import { bind, type Adapter as ChannelAdapter, exchangeChannel } from "./channels.js";
 import { checkClaude } from "./claude.js";
 import { checkCodex } from "./codex.js";
 import { Conversations, recoverChats } from "./conversations.js";
 import { prune } from "./history.js";
 import { linkOwner, ssh, syncMac } from "./link.js";
 import { handle } from "./router.js";
-import { flush, slack } from "./slack.js";
+import { digest, flush, slack } from "./slack.js";
 import { errorText, type Store, uid } from "./store.js";
 import { recover, Worker } from "./worker.js";
 import { register } from "./workspace.js";
@@ -41,17 +42,23 @@ function claim(db: Store) {
   recover(db);
   recoverChats(db);
 }
-export async function serve(db: Store, host?: string | Parameters<typeof syncMac>[1]) {
+export async function serve(
+  db: Store,
+  host?: string | Parameters<typeof syncMac>[1],
+  channel?: ChannelAdapter,
+) {
   if (db.meta("revoked")) throw Error("Profile revoked. Use a fresh private profile.");
+  if (channel) bind(db, channel.owner);
+  else if (db.meta("channel-owner")) throw Error("Use relay channel for this profile");
   const transport = typeof host === "string" ? ssh(host) : host;
   if (transport) linkOwner(db);
   else if (db.meta("link-owner")) throw Error("Use relay connect in this worker home");
-  if (!transport && (!process.env.SLACK_APP_TOKEN || !process.env.SLACK_BOT_TOKEN))
+  if (!channel && !transport && (!process.env.SLACK_APP_TOKEN || !process.env.SLACK_BOT_TOKEN))
     throw Error("Run relay init and configure both Slack tokens");
   claim(db);
   const worker = new Worker(db);
   const chats = new Conversations(db);
-  const app = transport ? undefined : slack(db);
+  const app = channel || transport ? undefined : slack(db);
   let heartbeat = 0;
   let nextSync = 0,
     offline = false;
@@ -67,8 +74,10 @@ export async function serve(db: Store, host?: string | Parameters<typeof syncMac
     console.log("Run relay pair in another terminal and DM the code to Relay.");
   db.put("meta", "connection", { state: "connecting", at: Date.now() });
   await doctor(db);
+  await channel?.start();
   await app?.start();
-  if (transport) console.log("Relay · Mac worker running");
+  if (channel) console.log("Relay · private channel active");
+  else if (transport) console.log("Relay · Mac worker running");
   else console.log("Relay · listening in Socket Mode");
   while (!closing && !db.meta("stop")) {
     if (db.meta("revoked")) break;
@@ -100,6 +109,7 @@ export async function serve(db: Store, host?: string | Parameters<typeof syncMac
     worker.tick(chats.active.size);
     chats.tick(Number(process.env.RELAY_CONCURRENCY || 3) - worker.active.size);
     if (!delivery && transport && Date.now() >= nextSync) {
+      digest(db, Date.now());
       delivery = syncMac(db, transport)
         .then(() => {
           db.put("meta", "connection", { state: "connected", at: Date.now() });
@@ -116,6 +126,22 @@ export async function serve(db: Store, host?: string | Parameters<typeof syncMac
           delivery = undefined;
         });
     }
+    if (!delivery && channel && Date.now() >= nextSync) {
+      digest(db, Date.now());
+      delivery = exchangeChannel(db, channel)
+        .then(() => {
+          offline = false;
+          db.put("meta", "connection", { state: "connected", at: Date.now() });
+        })
+        .catch(() => {
+          offline = true;
+          db.put("meta", "connection", { state: "offline", at: Date.now() });
+        })
+        .finally(() => {
+          delivery = undefined;
+          nextSync = Date.now() + (offline ? 30000 : 3000);
+        });
+    }
     if (!delivery && app)
       delivery = flush(db, app).finally(() => {
         delivery = undefined;
@@ -125,6 +151,7 @@ export async function serve(db: Store, host?: string | Parameters<typeof syncMac
   for (const a of worker.active.values()) a.abort.abort();
   for (const a of chats.active.values()) a.abort.abort();
   await Promise.all([worker.idle(), chats.idle(), delivery, planning]);
+  channel?.stop();
   await app?.stop();
   db.put("meta", "connection", { state: "stopped", at: Date.now() });
   db.put("meta", "pid", null);

@@ -17,4 +17,4 @@ Publish source and reviewed release artifacts only after release-owner approval.
 
 ## Later
 
-Consider additional local messaging adapters and a separately authenticated hosted mode. Shared personal subscription credentials and automatic paid fallback are outside the project scope.
+Validate the experimental channel adapters and provider interfaces on real installations. Consider a separately authenticated hosted mode. Shared personal subscription credentials and automatic paid fallback are outside the project scope.

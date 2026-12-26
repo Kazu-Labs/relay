@@ -16,6 +16,8 @@ export function showcase(db: Store) {
     ["atlas", "Check keyboard navigation", "queued"],
     ["sundial", "Verify account recovery", "accepted"],
     ["forma", "Review dashboard changes", "review"],
+    ["atlas", "Improve address validation", "accepted"],
+    ["atlas", "Review validation edge cases", "accepted"],
   ] as const;
   for (const [i, [project, text, state]] of rows.entries()) {
     const id = `R-${12345678 + i * 34567}`;
@@ -25,6 +27,7 @@ export function showcase(db: Store) {
       db,
       {
         id,
+        executor: "sandbox",
         project,
         brief: [text],
         agent: project === "sundial" ? "claude" : "codex",
@@ -32,7 +35,15 @@ export function showcase(db: Store) {
         epoch: 0,
         revision: 1,
         mode: "subscription",
-        write: state === "approval",
+        write: state === "approval" || i === 6,
+        ...(i === 6
+          ? { reviewer: "claude", reviewedBy: `R-${12345678 + 7 * 34567}` }
+          : i === 7
+            ? {
+                agent: "claude",
+                reviewOf: { id: `R-${12345678 + 6 * 34567}`, revision: 1, hash: "demo" },
+              }
+            : {}),
         dir: "",
         files: [],
         criteria: [text],
@@ -89,5 +100,22 @@ export function showcase(db: Store) {
       at: Date.now(),
     });
   }
+  db.put("memory", "M-69231f0ade71", {
+    id: "M-69231f0ade71",
+    scope: "atlas",
+    text: "Show delivery costs before payment. Keep the cart summary visible on small screens.",
+    destinations: ["codex", "claude-code"],
+    created: Date.now(),
+    source: "demo",
+    revision: 1,
+  });
+  db.put("schedule", "S-12345678", {
+    id: "S-12345678",
+    project: "sundial",
+    agent: "claude",
+    brief: "Review the invitation flow for accessibility regressions",
+    daily: "09:00",
+    enabled: true,
+  });
   db.log("demo-start", "offline");
 }

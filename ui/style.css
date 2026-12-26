@@ -101,7 +101,7 @@ svg {
   flex: none;
   vertical-align: middle;
 }
-nav button:nth-child(5) {
+nav button:nth-child(7) {
   margin-top: 24px;
 }
 .foot {
@@ -486,7 +486,7 @@ pre {
     white-space: nowrap;
     padding: 9px;
   }
-  nav button:nth-child(5) {
+  nav button:nth-child(7) {
     margin: 0;
   }
   nav svg {
@@ -538,4 +538,31 @@ pre {
 }
 [hidden] {
   display: none !important;
+}
+
+.memo {
+  padding: 16px 0;
+  border-top: 1px solid #e3ebe4;
+}
+.memo p {
+  color: #203a33;
+}
+.memo .line {
+  flex-wrap: wrap;
+}
+.consent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.consent input {
+  width: auto;
+  margin: 0;
+}
+dialog #accessNote {
+  display: block;
+  text-align: left;
+}
+aside {
+  overflow: auto;
 }

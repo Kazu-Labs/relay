@@ -8,6 +8,8 @@ import dotenv from "dotenv";
 import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
 import { briefing, forget, search, transcript } from "./history.js";
+import { metrics, privacy } from "./intelligence.js";
+import { listMemory, removeMemory } from "./memory.js";
 import { cloudTransport, initMode, modes } from "./modes.js";
 import { halt, permissions, unlock } from "./safety.js";
 import { imageId, runnerImage } from "./sandbox.js";
@@ -54,6 +56,9 @@ export function snapshot(db: Store, demo = false) {
       label: redact(t.brief.at(-1) ?? "").slice(0, 160),
       detail: t.question || t.report,
       checks: t.evidence.map((e) => `${e.verdict} · ${e.check}`),
+      reviewer: t.reviewer,
+      reviewOf: t.reviewOf?.id,
+      reviewedBy: t.reviewedBy,
       approval: t.state === "approval" ? key(t) : undefined,
     }));
   const providers = ["codex", "claude", "chatgpt", "anthropic", "chief"].map((id) => {
@@ -101,6 +106,11 @@ export function snapshot(db: Store, demo = false) {
       branch,
       agent,
     })),
+    memories: listMemory(db),
+    schedules: db.all("schedule").reverse(),
+    checkpoints: db.all("checkpoint").reverse().slice(0, 30),
+    metrics: metrics(db),
+    privacy: privacy(db),
     briefing: briefing(db),
     budget: budgetState,
     usage: usage(db),
@@ -244,6 +254,73 @@ function cliArgs(...args: string[]) {
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 async function operation(db: Store, action: string, input: unknown, demo: boolean) {
   if (action === "status") return snapshot(db, demo);
+  if (action === "eraseNote")
+    return db.tx(() => removeMemory(db, z.string().parse(input)))
+      ? "Note removed. Earlier copies may persist."
+      : "Unknown note.";
+  if (action === "newNote") {
+    const { scope, text } = z
+      .object({ scope: z.string(), text: z.string().trim().min(1).max(600) })
+      .parse(input);
+    if (
+      (scope !== "global" && !db.get("project", scope)) ||
+      redact(text) !== text ||
+      text.includes("[redacted]")
+    )
+      throw Error("Choose a valid scope and remove sensitive text.");
+    const id = `M-${uid().slice(0, 12)}`;
+    db.tx(() => {
+      db.put("memory", id, {
+        id,
+        scope,
+        text,
+        destinations: [],
+        created: Date.now(),
+        revision: 1,
+        source: `dashboard:${id}`,
+      });
+      db.log("memory-saved", id, { scope });
+    });
+    return "Private note saved.";
+  }
+  if (action === "accessNote") {
+    const grant = z
+      .object({
+        id: z.string(),
+        revision: z.number(),
+        destinations: z
+          .array(z.enum(["codex", "claude-code", "chatgpt", "claude", "chief"]))
+          .max(5),
+      })
+      .parse(input);
+    return db.tx(() => {
+      const x = db.get("memory", grant.id);
+      if (!x || x.revision !== grant.revision) throw Error("Note changed. Reopen it.");
+      if (
+        grant.destinations.length &&
+        (db.meta("halt") ||
+          db.meta("revoked") ||
+          (x.scope !== "global" &&
+            grant.destinations.some((a) => a !== "codex" && a !== "claude-code")))
+      )
+        throw Error("Dispatch locked or unsupported scope.");
+      x.destinations = grant.destinations;
+      x.revision++;
+      db.put("memory", x.id, x);
+      db.log("memory-access", x.id, { destinations: x.destinations });
+      return "Sharing preferences updated.";
+    });
+  }
+  if (action === "unschedule") {
+    const id = z.string().parse(input);
+    return db.tx(() => {
+      const s = db.get("schedule", id);
+      if (!s) throw Error("Unknown schedule");
+      db.put("schedule", id, { ...s, enabled: false });
+      db.log("unscheduled", id);
+      return "Future runs disabled.";
+    });
+  }
   if (action === "search") return search(db, z.string().max(160).parse(input)).slice(0, 100);
   if (action === "history") {
     const c = db.get("conversation", z.string().parse(input));
@@ -329,6 +406,7 @@ async function operation(db: Store, action: string, input: unknown, demo: boolea
     return "Project added with read-only access.";
   }
   if (action === "start") {
+    if (db.meta("channel-owner")) throw Error("Start this transport with relay channel.");
     if (running(db)) throw Error("Relay is already running.");
     if (process.env.RELAY_MODE === "cloud") {
       cloudTransport();

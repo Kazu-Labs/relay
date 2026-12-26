@@ -58,3 +58,7 @@ Before distribution verify the mounted application with Gatekeeper on another Ma
 ## Upgrade and uninstall
 
 Stop all listeners, quit the menu, and back up private profiles with appropriate encryption. Preserve wanted worktree patches. For source installs update the checkout, install from the frozen lockfile and rebuild. Update both sides of a cloud link. For a future published cask use `brew upgrade --cask relay` and `brew uninstall --cask relay` with the reviewed tap. For manual installs replace or remove Relay.app. Remove login items and launchd services. Uninstall leaves private data in place. Follow [security cleanup](../SECURITY.md#storage-and-incident-response) and [cloud removal](modes.md#switching-and-removal). Do not delete a profile containing the only copy of wanted work.
+
+## 0.6 pilot checks
+
+Verify the [paired agent flow](workflows.md) using two disposable accounts or your own eligible subscriptions. Confirm a stale reviewer cannot overwrite a later revision. Exercise the [optional integrations](integrations.md) only with owner authorization. Test unpublished sample repositories, private bot identities, subscription caps, an expired preview and attempted cross-project access. Review the precise files the GitHub draft would publish. Do not authorize a public push during a private pilot. Test a restored checkpoint against the original worktree before relying on it.

@@ -13,6 +13,7 @@ import {
 import { historyControl, prune } from "./history.js";
 import { Journal, type Message, type Notice, type Owner, redact, type Sql } from "./journal.js";
 import { exchange, request as exchangeSchema, identity, routeMac } from "./mailbox.js";
+import { memoryControl } from "./memory.js";
 import { halt, safetyControl } from "./safety.js";
 
 export type Bindings = {
@@ -171,6 +172,17 @@ export function routeCloud(db: Journal, m: Message) {
     }
     return notify("Unlinked thread. Use the main DM with the conversation ID.");
   }
+  if (memoryControl(db, m, true)) return;
+  if (
+    /^(?:build|implement|have) .+\b(?:claude|codex)\b.+\b(?:codex|claude)\b.+review\b/i.test(text)
+  )
+    return mac(text);
+  if (
+    /^(?:team|address|after|schedule|schedules|unschedule|automations|route|insights|templates?|github|workflow|privacy|metrics|visuals|checkpoints?|rollback|ask local|ask plugin)\b/i.test(
+      text,
+    )
+  )
+    return mac(text);
   if (
     historyControl(db, m, (prompt) => {
       routeCloud(db, { ...m, text: prompt });

@@ -39,3 +39,9 @@ Anyone with a live dashboard URL and local access can act as the owner. Never sh
 Send `emergency stop` to hold dispatch. The Mac needs a successful exchange to learn about a remote stop. Use `revoke mac confirm` from the paired cloud DM to deny the current link token, then stop the device separately and rotate credentials. Neither action can undo existing requests. Local profile revocation leaves files and provider logins on disk. See [recovery and retention](docs/controls.md#stop-and-recover).
 
 Only the current development version receives fixes during the pilot. Use [private vulnerability reporting](https://github.com/Kazu-Labs/relay/security/advisories/new) when enabled. If unavailable, request a private contact from the maintainers without disclosing details publicly.
+
+## New trust boundaries in 0.6
+
+Keep every optional integration disabled until you have reviewed its [access and billing requirements](docs/integrations.md). Treat messaging platforms, authenticated owner devices, private local executables and plugin configuration as trusted. A plugin runs with your operating system privileges. Filtering its process environment does not confine it. A private GitHub token with write access can publish private code. A newly created branch can trigger automation. Check the bound repository and exact patch manually.
+
+Notes, approvals, media, checkpoint patches and imported history are private plaintext data. Only grant memory to destinations entitled to receive it. Team approval also shares the filtered implementation with the reviewer. Generated output and continuing sessions can preserve prior context. Deleting a note cannot withdraw earlier transmissions. Review clips and transcripts before sharing. Voice decoding uses local programs on external media, so keep those programs up to date. Back up private data securely. Never expose the dashboard or its URL to a public reverse proxy, even when configuring a Teams endpoint.

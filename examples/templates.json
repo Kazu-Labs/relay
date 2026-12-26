@@ -1,0 +1,5 @@
+{
+  "accessibility": "Review forms and dialogs for keyboard access and focus behavior. Cite file names and recommend tests.",
+  "onboarding": "Follow the setup documentation in the offline project copy. Identify missing prerequisites and unclear steps.",
+  "dependencies": "Inspect manifests and project boundaries. Describe runtime dependencies and prioritize maintenance work with concrete examples."
+}

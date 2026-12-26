@@ -2,7 +2,7 @@
 
 # Relay
 
-**Developer alpha · 0.5.0-alpha.1** &nbsp; [60-second tour](docs/media/relay-tour.mp4) · [Setup guide](docs/controls.md) · [Release status](docs/release.md) · [Roadmap](ROADMAP.md)
+**Developer alpha · 0.6.0-alpha.1** &nbsp; [60-second tour](docs/media/relay-tour.mp4) · [Setup guide](docs/controls.md) · [Release status](docs/release.md) · [Roadmap](ROADMAP.md)
 
 **One Slack DM for Codex, Claude Code, OpenAI and Claude.** Choose whether to keep your Mac awake or let Cloudflare handle Slack while it sleeps.
 
@@ -10,20 +10,34 @@
 
 ### Try it without accounts
 
-Install Node 24.14+ and pnpm 11.25.0. From the source directory run
+From the source directory with Node 24.14+ run
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm relay dashboard --demo
+node scripts/setup.mjs
 ```
 
-Open the private link printed in your terminal. Inspect a review, search for “pricing” or try an emergency stop. This disposable dashboard uses simulated data. For the terminal experience run `pnpm demo`.
+This installs the pinned dependencies, builds Relay and starts a disposable local dashboard. Open the private address printed in your terminal. On macOS it opens automatically. Try Memory and Workflows. For an interactive terminal simulation run `pnpm demo` with pnpm 11.25.0.
+
+### Two subscription agents, one review
+
+```text
+remember pine | Keep checkout usable without a mouse.
+memory share M-ID claude-code,codex
+memory confirm CODE
+team pine claude then codex | Improve keyboard navigation and add regression tests.
+```
+
+Replace the example project ID, note ID and confirmation code. After your approval the writer works on isolated files, Relay runs the registered checks and the second agent reviews a separate read-only copy of the same patch. Ask for another revision or inspect the result and accept it. Publishing a draft PR requires a separate GitHub confirmation.
+
+[Memory and team workflows](docs/workflows.md) · [Schedules and checkpoints](docs/workflows.md#automation-and-briefings) · [GitHub, voice, local models, plugins and other messengers](docs/integrations.md)
+
+![Plan a subscription team in Relay](docs/media/workflows.png)
 
 ### Connect your own workspace
 
 [Choose a mode and set up the menu bar](docs/modes.md) · [Dashboard setup and recovery](docs/controls.md)
 
-Use `pnpm relay dashboard --mode awake --open` on a Mac or select `--mode cloud` for a separate cloud-assisted profile. No hosted Relay account is required. Read the [security model](SECURITY.md) before connecting real projects.
+Use `node scripts/setup.mjs awake` on a Mac or `node scripts/setup.mjs cloud` for a separate cloud-assisted profile. No hosted Relay account is required. Read the [security model](SECURITY.md) before connecting real projects.
 
 | Mode | Start | While your Mac sleeps |
 | --- | --- | --- |
@@ -52,7 +66,7 @@ Reply in a Slack thread or use the conversation name or ID. Codex and Claude Cod
 
 Illustrative conversation. Relay remembers which session produced a report. Each reply targets a specific revision. Ambiguous decisions stay open. Accepting work never merges, publishes or deploys it.
 
-**Personal pilot · MIT · Node 24 · TypeScript · SQLite**<br>
+**Personal developer alpha · MIT · Node 24 · TypeScript · SQLite**<br>
 [Mac setup](docs/setup.md) · [How it works](docs/architecture.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Pilot checklist](CHECKLIST.md)
 
 ## First five minutes

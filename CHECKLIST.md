@@ -16,3 +16,12 @@
 - [ ] Confirm current platform terms and review redistribution licenses
 - [ ] Mac build, clean install, upgrade, notarization and uninstall verification
 - [ ] Private beta and release-owner review per [release guide](docs/release.md)
+
+## 0.6 verification
+
+- [x] Private memory, sharing, revocation and provider-specific prompt tests
+- [x] Real isolated patch, second read-only worktree, Chromium capture and recovery checkpoint with synthetic agents
+- [x] Nine dashboard views and guarded sharing dialog in Chromium
+- [x] Scheduling, receipt, fixture integration and cloud forwarding checks
+- [ ] Real subscription pair, representative projects and account billing audit
+- [ ] Validate optional providers, bot platforms, GitHub draft delivery and transcription on target devices

@@ -1,8 +1,8 @@
 import type { Hooks, Session } from "./agent.js";
 import { Capacity, chatConfig, mode, Unavailable } from "./auth.js";
 import { apiChat, type ChatLine } from "./chat-api.js";
-
 import { type Message, redact, type Journal as Store, uid } from "./journal.js";
+import { contextFor } from "./memory.js";
 
 export const startChat = (s: string) =>
   /^(?:new|start(?: a)?(?: new)?)(?: chat| conversation)?(?: with)?\s+(claude[ -]code|chatgpt|codex|claude|chief)(?=\s|$|[|:])\s*(?:about\s+|:\s*)?([\s\S]*)$/i.exec(
@@ -284,15 +284,16 @@ export class ChatQueue {
       if (this.demo) answer = `Simulated reply · ${t.text}`;
       else {
         available(c.provider);
+        const notes = contextFor(db, c.provider, c.id);
         if (c.provider === "codex" || c.provider === "claude-code") {
           if (!this.native) throw new Unavailable("Subscription conversations run on the Mac.");
           answer = await this.native(
             c,
-            `Reply conversationally, without tools.\n\n${t.text}`,
+            `Reply conversationally, without tools.${notes}\n\n${t.text}`,
             hooks,
           );
         } else {
-          const r = await apiChat(db, c, t, abort.signal);
+          const r = await apiChat(db, c, { ...t, text: t.text + notes }, abort.signal);
           answer = r.answer;
           note = `${r.model + (r.trimmed ? " · older context omitted" : "")}\n`;
         }

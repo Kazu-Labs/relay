@@ -52,6 +52,24 @@ try {
     await click(x);
     await shot(x.toLowerCase());
   }
+  await click("Memory");
+  await shot("memory");
+  await page.fill('#newNote input[name="text"]', "Keep examples short");
+  await click("Save privately");
+  await page.getByText("Keep examples short").waitFor({ timeout: 4000 });
+  await click("Manage sharing");
+  await page.locator("#accessNote input[value=codex]").check();
+  await click("Save sharing");
+  await page.waitForSelector("#accessNote", { state: "hidden", timeout: 4000 });
+  assert.deepEqual(db.all("memory").at(-1).destinations, ["codex"]);
+  await click("Workflows");
+  await page.fill('#compose input[name="brief"]', "Refine mobile checkout");
+  await shot("workflows");
+  await click("Preview DM command");
+  await page
+    .getByText("team atlas claude then codex | Refine mobile checkout")
+    .waitFor({ timeout: 4000 });
+  await click("Close");
   await click("Overview");
   await click("Emergency stop");
   await page.getByText(/Dispatch locked/).waitFor({ timeout: 3000 });
@@ -62,12 +80,22 @@ try {
   await page.getByRole("button", { name: "Emergency stop" }).waitFor({ timeout: 3000 });
   assert(!db.meta("halt"));
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const p of ["Overview", "Tasks", "Chats", "Setup", "Safety", "Projects", "Activity"]) {
+  for (const p of [
+    "Overview",
+    "Tasks",
+    "Chats",
+    "Setup",
+    "Safety",
+    "Projects",
+    "Activity",
+    "Memory",
+    "Workflows",
+  ]) {
     await click(p);
     assert.equal(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true, p);
   }
   assert.deepEqual(errors, []);
-  console.log("Verified dashboard, browser search, review, stop and seven mobile views.");
+  console.log("Verified dashboard, browser search, review, stop and nine mobile views.");
 } finally {
   await browser.close();
   server.close();

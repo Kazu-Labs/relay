@@ -257,6 +257,11 @@ export function usage(db: Store) {
   const turns = db.all("turn");
   return [
     `API budget · ${b.limit === null ? "no USD limit" : `$${b.limit}/day`} · ${b.unknown ? "incomplete usage" : `$${b.spent.toFixed(5)} estimated · $${b.reserved.toFixed(5)} reserved`}`,
+    ...(process.env.RELAY_GEMINI_API_KEY
+      ? [
+          `Gemini CLI · paid API · ${db.db.prepare("SELECT count(*) AS n FROM events WHERE kind='gemini-request' AND subject=?").get(day(Date.now()))?.n} attempts · cost unknown, excluded from USD totals`,
+        ]
+      : []),
     totals(db, "chief", "Chief"),
     totals(db, "chatgpt", "ChatGPT (OpenAI)"),
     totals(db, "claude", "Claude"),

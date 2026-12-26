@@ -14,10 +14,13 @@ import { basename, join, resolve } from "node:path";
 import { Command, Option } from "commander";
 import dotenv from "dotenv";
 import { z } from "zod";
-import { environment, mode, usage } from "./auth.js";
+import { budget, environment, mode, usage } from "./auth.js";
+import { channelAdapter, channels } from "./channels.js";
+import { restore } from "./checkpoints.js";
 import { config } from "./config.js";
 import { dashboard, revoke, snapshot } from "./control.js";
 import { listChats } from "./conversations.js";
+import { bindGitHub } from "./github.js";
 import { briefing, forget, search } from "./history.js";
 import {
   exportRows,
@@ -28,7 +31,10 @@ import {
   selectExport,
   web,
 } from "./imports.js";
+import { insights } from "./insights.js";
+import { metrics, privacy, scorecard } from "./intelligence.js";
 import { identity, linkOwner, stdioExchange } from "./link.js";
+import { listMemory } from "./memory.js";
 import { cloudRequest, cloudTransport, initMode, keepAwake, modes } from "./modes.js";
 import { status } from "./router.js";
 import { halt, permissions, unlock } from "./safety.js";
@@ -61,10 +67,10 @@ if (preview || process.argv[2] === "demo") {
   process.env.RELAY_CLAUDE_MODE = "subscription";
   process.env.RELAY_CONCURRENCY = "3";
 } else dotenv.config({ path: join(home, ".env"), quiet: true });
-if (["start", "doctor", "connect"].includes(process.argv[2])) config();
+if (["start", "doctor", "connect", "channel"].includes(process.argv[2])) config();
 const cli = new Command()
   .name("relay")
-  .version("0.5.0-alpha.1")
+  .version("0.6.0-alpha.1")
   .description("One Slack DM for your AI conversations and coding agents");
 const print = (s: unknown) => console.log(s);
 function task(id: string) {
@@ -143,6 +149,9 @@ cli
   .description("Run the Mac worker with a trusted SSH host alias")
   .action((host) => serve(db, host));
 cli.command("exchange", { hidden: true }).action(() => stdioExchange(db));
+cli
+  .command("channel <name>")
+  .action((name) => serve(db, undefined, channelAdapter(db, channels.parse(name))));
 cli.command("identity").action(() => print(identity(db)));
 const sessions = cli
   .command("sessions")
@@ -262,20 +271,51 @@ cli.command("logs [id]").action((id) => {
   for (const row of db.logs(id).reverse()) print(JSON.stringify(row));
 });
 cli.command("demo").action(() => demo(db));
+cli.command("memories").action(() => print(listMemory(db)));
+cli
+  .command("checkpoints [id]")
+  .action((id) => print(db.all("checkpoint").filter((x) => !id || x.task === id)));
+cli
+  .command("rollback <checkpoint>")
+  .requiredOption("--confirm")
+  .action((id) => print(describe(db.tx(() => restore(db, id)))));
 cli.command("export <file>").action((path) => {
   writeFileSync(
     path,
     JSON.stringify(
       db.db
         .prepare(
-          "SELECT kind,id,value FROM records WHERE kind IN ('project','task','inbox','decision','command','conversation','turn','mail')",
+          "SELECT kind,id,value FROM records WHERE kind IN ('project','task','inbox','decision','command','conversation','turn','mail','memory','schedule')",
         )
         .all(),
     ),
     { flag: "wx" },
   );
 });
+cli
+  .command("evaluate")
+  .action(() =>
+    print(
+      JSON.stringify(
+        { providers: scorecard(db), apiToday: budget(db), subscriptionCost: null },
+        null,
+        2,
+      ),
+    ),
+  );
+cli.command("metrics").action(() => print(metrics(db)));
+cli.command("privacy").action(() => print(privacy(db)));
 const projects = cli.command("project");
+projects.command("insights <id>").action((id) => print(insights(db, id)));
+projects
+  .command("github <id> <repo>")
+  .option("--publish", "Enable owner-confirmed issue creation and draft PRs")
+  .action((id, repo, o) => {
+    db.tx(() => bindGitHub(db, id, repo, !!o.publish));
+    print(
+      `Repository bound. ${o.publish ? "Writes require preview and confirmation." : "Read-only."}`,
+    );
+  });
 projects.command("access <id> <policy>").action((id, p) => {
   db.tx(() => permissions(db, id, z.enum(["read", "write"]).parse(p) === "write"));
   print("Project access updated.");

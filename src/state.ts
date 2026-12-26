@@ -116,6 +116,9 @@ export function describe(t: Task) {
     (t.state === "approval"
       ? "Approve " +
         (t.write ? "offline shell + isolated file writes" : "offline shell, read-only source") +
+        (t.reviewer
+          ? ` and share the brief and resulting filtered project files with ${t.reviewer} for an independent read-only subscription review unless a check fails`
+          : "") +
         " (" +
         t.mode +
         ") with “approve " +

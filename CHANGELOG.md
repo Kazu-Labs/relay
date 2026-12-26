@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.5.0-alpha.1 · Unreleased
+## 0.6.0-alpha.1 · Unreleased
+
+- Added private notes with revision-bound destination grants, context inspection, and dashboard controls.
+- Added two-agent subscription workflows, exact patch review, scoped feedback, advisory routing and read-only schedules.
+- Added opt-in Chromium recordings and comparison images, patch checkpoints, project insights, task metrics and richer daily briefings.
+- Added experimental GitHub, local voice, Ollama, explicit paid Gemini CLI, local plugin, Telegram, Discord and Teams integrations.
+- Added a one-command source installer, nine-view browser tests and a fixture-based evaluation suite.
+
+Rebuild the runner and deploy matching Worker code if using cloud mode. Existing profiles start with empty memory and no schedules. Optional credentials remain unset by default. No hosted execution account is required.
+
+## 0.5.0-alpha.1 · Earlier preview
 
 - Added a loopback dashboard, disposable demo, guided profile setup, Mac menu integration and a silent tour.
 - Added conversation search, contextual continuation, explicit cross-provider previews, transcript removal and optional retention.

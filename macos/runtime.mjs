@@ -33,6 +33,8 @@ export function runtime(dir) {
       "execution.md",
       "architecture.md",
       "controls.md",
+      "workflows.md",
+      "integrations.md",
     ],
     runner: ["bridge.mjs", "browser.mjs", "Dockerfile", "package.json", "package-lock.json"],
   })) {

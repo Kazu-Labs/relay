@@ -8,6 +8,8 @@ export function halt(db: Journal, epoch = uid()) {
   db.put("meta", "halt", epoch);
   db.put("meta", "halt-epoch", epoch);
   db.put("meta", "halt-time", Date.now());
+  for (const s of db.all("schedule"))
+    if (s.enabled) db.put("schedule", s.id, { ...s, enabled: false });
   for (const task of db.all("task")) {
     if (["running", "queued", "approval"].includes(task.state)) stop(db, task, "paused");
   }
@@ -18,7 +20,11 @@ export function halt(db: Journal, epoch = uid()) {
     if (m.state === "pending") db.put("mail", m.id, { ...m, state: "canceled" });
   for (const m of db.all("inbox"))
     if (!db.meta(`done:${m.id}`)) db.put("meta", `done:${m.id}`, true);
-  db.db.prepare("DELETE FROM records WHERE kind='meta' AND id LIKE 'handoff:%'").run();
+  db.db
+    .prepare(
+      "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'grant:%' OR id LIKE 'publish:%' OR id LIKE 'voice:%')",
+    )
+    .run();
   db.log("emergency-stop", "system", { epoch });
   db.notify(
     "Emergency stop recorded. Queued work is held. Active stops requested. Already sent requests may still complete or incur charges. Inspect results before retrying.",

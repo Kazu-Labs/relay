@@ -8,6 +8,8 @@ const escapeText = (x) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const glyphs = {
+  Memory: "M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18M11 8h6M11 12h4",
+  Workflows: "M3 3h6v6H3zM15 15h6v6h-6zM9 6h6a3 3 0 0 1 3 3v6M6 9v9h9",
   Overview: "M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z",
   Tasks: "M9 5h12M9 12h12M9 19h12M2 5l1 1 2-2M2 12l1 1 2-2M2 19l1 1 2-2",
   Chats: "M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2ZM8 9h8M8 13h5",
@@ -123,9 +125,80 @@ function setup() {
     )
   );
 }
+const projectChoices = () =>
+  data.projects
+    .map((p) => `<option value="${escapeText(p.id)}">${escapeText(p.name)}</option>`)
+    .join("");
+function memoryPage() {
+  return (
+    heading(
+      "Memory",
+      "Notes start private. Choose which destinations can use them on future turns.",
+    ) +
+    box(
+      "Saved notes",
+      data.memories
+        .map(
+          (m) =>
+            `<div class="memo"><div class="spread"><b>${escapeText(m.scope)}</b><small>${escapeText(m.id)}</small></div><p>${escapeText(m.text)}</p><div class="line">${badge(m.destinations.join(" · ") || "Private")}${act("Manage sharing", "note", m.id)}${act("Delete", "eraseNote", m.id, "danger")}</div></div>`,
+        )
+        .join("") || "No notes saved.",
+    ) +
+    '<form id="newNote">' +
+    box(
+      "Add a note",
+      `<label>Scope<select name="scope"><option value="global">All projects and chats</option>${projectChoices()}</select></label>${field("text", "Note", "A decision or preference, up to 600 characters")}<button class="primary">Save privately</button>`,
+    ) +
+    "</form>"
+  );
+}
+function workflowsPage() {
+  return (
+    heading(
+      "Workflows",
+      "Coordinate subscription agents. Only the writer can edit files. Every write requires approval.",
+    ) +
+    box(
+      "Plan an independent review",
+      `<form id="compose"><div class="fields"><label>Project<select name="project">${projectChoices()}</select></label><label>Writer → reviewer<select name="pair"><option value="claude then codex">Claude Code → Codex</option><option value="codex then claude">Codex → Claude Code</option></select></label></div>${field("brief", "Task", "Describe the change and expected behavior")}<button class="primary">Preview DM command</button></form>`,
+    ) +
+    box("Linked tasks", taskRows(data.tasks.filter((t) => t.reviewer || t.reviewOf))) +
+    box(
+      "Scheduled work",
+      data.schedules
+        .map(
+          (s) =>
+            `<div class="row"><span class="grow"><b>${escapeText(s.brief)}</b><small>${escapeText(s.project)} · ${escapeText(s.agent)} · ${escapeText(s.daily || s.after || when(s.due))}</small></span>${s.enabled ? act("Disable", "unschedule", s.id) : badge("Inactive")}</div>`,
+        )
+        .join("") ||
+        "Schedule a read-only review with schedule daily 09:00 PROJECT codex | Review changes.",
+    ) +
+    box(
+      "Checkpoints",
+      data.checkpoints
+        .map(
+          (c) =>
+            `<p>${escapeText(c.task)} · ${when(c.at)}<br><code>relay rollback ${escapeText(c.id)} --confirm</code></p>`,
+        )
+        .join("") ||
+        "Successful edits create local checkpoints. Restore to a new worktree with the CLI.",
+    ) +
+    box("Agent outcomes", `<pre>${escapeText(data.metrics)}</pre>`)
+  );
+}
 function render() {
   const d = data;
-  $("nav").innerHTML = ["Overview", "Tasks", "Chats", "Projects", "Activity", "Safety", "Setup"]
+  $("nav").innerHTML = [
+    "Overview",
+    "Tasks",
+    "Chats",
+    "Projects",
+    "Memory",
+    "Workflows",
+    "Activity",
+    "Safety",
+    "Setup",
+  ]
     .map((k) => act(icon(k) + k, "nav", k, page === k ? "active" : ""))
     .join("");
   $("#mode").textContent = d.demo
@@ -189,6 +262,8 @@ function render() {
       `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
       `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<button class="primary">Add read-only</button>`)}</form>`,
+    Memory: memoryPage,
+    Workflows: workflowsPage,
     Activity: () =>
       `${heading("Activity", "Most recent local events. Sensitive payloads are omitted.")}<input id="filter" placeholder="Filter by event or task ID" aria-label="Filter activity"><article>${d.events.map((e) => `<div class="row log"><time>${when(e.at)}</time><b class="grow">${escapeText(e.kind)}</b><span class="mini">${escapeText(e.subject)}</span></div>`).join("")}</article>`,
     Safety: () =>
@@ -196,6 +271,7 @@ function render() {
         "Safety and usage",
         "An emergency stop holds dispatch until you explicitly unlock it.",
       ) +
+      box("Privacy and context", `<pre>${escapeText(d.privacy)}</pre>`) +
       box("Usage", `<pre>${escapeText(d.usage)}</pre>`) +
       box(
         "Connection",
@@ -225,15 +301,26 @@ async function refresh(force = true) {
 async function click(b) {
   const { action: a, id } = b.dataset;
   if (a === "nav") {
+    $("#toast").hidden = true;
     page = id;
     render();
     window.scrollTo(0, 0);
     return;
   }
+  if (a === "note") {
+    const m = data.memories.find((x) => x.id === id);
+    const names =
+      m.scope === "global"
+        ? ["codex", "claude-code", "chatgpt", "claude", "chief"]
+        : ["codex", "claude-code"];
+    return modal(
+      `<h2>Share this note</h2><p>${escapeText(m.text)}</p><form id="accessNote"><input type="hidden" name="noteId" value="${escapeText(id)}"><input type="hidden" name="revision" value="${m.revision}">${names.map((x) => `<label class="consent"><input type="checkbox" value="${x}" name="destinations" ${m.destinations.includes(x) ? "checked" : ""}>${x} · ${["codex", "claude-code"].includes(x) ? "subscription" : "paid chat API"}</label>`).join("")}<p>Applies to future requests. Earlier copies can persist. Saving makes no model call.</p><button class="primary">Save sharing</button></form>`,
+    );
+  }
   if (a === "detail") {
     const t = data.tasks.find((x) => x.id === id);
     return modal(
-      `${heading(escapeText(t.label), `${escapeText(t.id)} · ${escapeText(t.state)}`)}<pre>${escapeText([t.detail, ...t.checks, t.approval ? `Approve in Slack only after review · approve ${t.approval}` : ""].filter(Boolean).join("\n") || "No evidence yet.")}</pre>`,
+      `${heading(escapeText(t.label), `${escapeText(t.id)} · ${escapeText(t.state)}`)}<pre>${escapeText([t.detail, t.reviewOf ? `Independent review of ${t.reviewOf}` : t.reviewer ? `Reviewed by ${t.reviewer} · ${t.reviewedBy || "pending"}` : "", ...t.checks, t.approval ? `Approve in Slack only after review · approve ${t.approval}` : ""].filter(Boolean).join("\n") || "No evidence yet.")}</pre>`,
     );
   }
   if (a === "history") {
@@ -245,6 +332,8 @@ async function click(b) {
   if (a === "briefing")
     return modal(`<h2>Daily briefing</h2><pre>${escapeText(data.briefing)}</pre>`);
   const warn = {
+    unschedule: "Stop future runs? Existing tasks are unaffected.",
+    eraseNote: "Delete this note? Previous requests may retain copies.",
     access: "Change project access? Writes still require approval.",
     revoke: "Disable this profile permanently? You will need a new profile.",
     forget: "Delete this Relay chat copy? Provider and Slack history remain.",
@@ -272,6 +361,30 @@ document.addEventListener("click", (e) => {
 document.addEventListener("submit", async (e) => {
   if (!e.target.id) return;
   e.preventDefault();
+  const form = new FormData(e.target);
+  if (e.target.id === "compose") {
+    if (!form.get("project") || !form.get("brief").trim())
+      return toast("Choose a project and enter a task.");
+    const writer = data.projects.find((p) => p.id === form.get("project"));
+    return modal(
+      `<h2>Review before sending</h2><p>${writer.writes ? "The reviewer will receive the request and filtered project snapshot." : "Enable write proposals for this project first."} Copy this command into your main DM.</p><pre>team ${escapeText(writer.id)} ${escapeText(form.get("pair"))} | ${escapeText(form.get("brief"))}</pre>`,
+    );
+  }
+  if (e.target.id === "accessNote") {
+    try {
+      const input = {
+        id: form.get("noteId"),
+        revision: Number(form.get("revision")),
+        destinations: form.getAll("destinations"),
+      };
+      toast(await api("accessNote", input));
+      $("dialog").close();
+      await refresh();
+    } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
   try {
     toast(await api(e.target.id, Object.fromEntries(new FormData(e.target))));
     await refresh();

@@ -205,6 +205,11 @@ try {
   await waitFor(() => calls.length === 6);
   assert.match(calls[5].body.messages[0].content, /My native response/);
   await send(confirm);
+  await send("team pine claude then codex | Improve UX");
+  const flowPacket = await (await exchange()).json();
+  assert(flowPacket.commands.some((m) => m.text === "team pine claude then codex | Improve UX"));
+  await send("remember global | Keep answers short");
+  assert.equal(calls.length, 6);
   await send("emergency stop");
   const stopped = await (await exchange()).json();
   assert.equal(stopped.locked, true);

@@ -106,6 +106,10 @@ docker(
     expect(browser?.verdict, browser?.detail).toBe("passed");
     expect(existsSync(browser!.artifact!)).toBe(true);
     expect(readFileSync(browser!.artifact!).length).toBeGreaterThan(1000);
+    if (process.env.RELAY_VISUAL_REVIEW === "1") {
+      expect(existsSync(browser!.before!)).toBe(true);
+      expect(readFileSync(browser!.video!).subarray(4, 8).toString()).toBe("ftyp");
+    }
     expect(reviewedPatch(t)).toContain("Done");
     expect(readFileSync(join(src, "index.html"), "utf8")).toContain("Broken");
     db.db.close();

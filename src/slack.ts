@@ -3,6 +3,7 @@ import { day } from "./auth.js";
 import { briefing } from "./history.js";
 import { current } from "./state.js";
 import { errorText, key, type Owner, type Ref, type Store } from "./store.js";
+import { voice } from "./voice.js";
 export function dm(
   db: Store,
   team: string,
@@ -56,6 +57,10 @@ export function slack(db: Store) {
     clientOptions: { retryConfig: { retries: 0 }, rejectRateLimitedCalls: true, timeout: 15000 },
   });
   app.event("message", async ({ body, event }) => {
+    if (event.subtype === "file_share") {
+      await voice(db, body.team_id, body.event_id, event);
+      return;
+    }
     dm(db, body.team_id, body.event_id, event);
   });
   app.action(/^relay_/, async ({ ack, body, action }) => {
@@ -158,7 +163,7 @@ export async function flush(db: Store, app: App) {
       continue;
     }
     if (n.status !== "pending" || n.due > now || (n.routine && quiet)) continue;
-    if (n.routine && n.ref && !current(db, n.ref)) {
+    if ((n.routine || n.upload) && n.ref && !current(db, n.ref)) {
       db.put("notice", n.id, { ...n, status: "sent", retired: true });
       continue;
     }

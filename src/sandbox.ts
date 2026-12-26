@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -170,12 +170,16 @@ export async function browserCheck(
         "50",
         "node",
         "/opt/relay/browser.mjs",
-        JSON.stringify(probe),
+        JSON.stringify({ ...probe, record: process.env.RELAY_VISUAL_REVIEW === "1" }),
       ],
       { env: env(), signal, timeout: 60000, maxBuffer: 12 * 1024 * 1024 },
     );
-    const { failure, png } = z
-      .strictObject({ failure: z.string(), png: z.base64() })
+    const { failure, png, frames } = z
+      .strictObject({
+        failure: z.string(),
+        png: z.base64(),
+        frames: z.array(z.base64()).max(60).optional(),
+      })
       .parse(JSON.parse(stdout));
     const bytes = Buffer.from(png, "base64");
     if (!bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
@@ -183,9 +187,49 @@ export async function browserCheck(
     mkdirSync(dest, { recursive: true, mode: 0o700 });
     const artifact = join(dest, `${uid()}.png`);
     writeFileSync(artifact, bytes, { flag: "wx", mode: 0o600 });
+    let video: string | undefined;
+    if (frames?.length && process.env.RELAY_VISUAL_REVIEW === "1") {
+      const out = join(dest, `${uid()}.mp4`);
+      const result = spawnSync(
+        "ffmpeg",
+        [
+          "-nostdin",
+          "-loglevel",
+          "error",
+          "-f",
+          "image2pipe",
+          "-framerate",
+          "4",
+          "-vcodec",
+          "mjpeg",
+          "-i",
+          "pipe:0",
+          "-vf",
+          "pad=ceil(iw/2)*2:ceil(ih/2)*2,tpad=stop_mode=clone:stop_duration=1",
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-threads",
+          "2",
+          "-movflags",
+          "+faststart",
+          "-n",
+          out,
+        ],
+        {
+          env: env(),
+          timeout: 12000,
+          input: Buffer.concat(frames.map((f) => Buffer.from(f, "base64"))),
+          stdio: ["pipe", "ignore", "ignore"],
+        },
+      );
+      if (result.status === 0) video = out;
+    }
     return {
       check,
       artifact,
+      video,
       verdict: failure ? "failed" : "passed",
       detail: redact(failure).slice(0, 500),
     };

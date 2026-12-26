@@ -36,6 +36,8 @@ export type Evidence = {
   check: string;
   detail?: string;
   artifact?: string;
+  before?: string;
+  video?: string;
   verdict: "passed" | "failed" | "unverified" | "waived by owner";
 };
 export type Task = {
@@ -48,6 +50,10 @@ export type Task = {
   brief: string[];
   criteria: string[];
   write: boolean;
+  reviewer?: Agent;
+  reviewOf?: { id: string; revision: number; hash: string; base?: string };
+  reviewedBy?: string;
+  automation?: string;
   executor?: "sandbox";
   dir: string;
   base?: string;
@@ -112,6 +118,9 @@ export type Command = {
   status: "pending" | "dispatching" | "ack" | "done" | "unknown" | "void";
 };
 type Tables = {
+  memory: import("./memory.js").Memory;
+  schedule: import("./flows.js").Schedule;
+  checkpoint: import("./checkpoints.js").Checkpoint;
   conversation: import("./conversations.js").Conversation;
   turn: import("./conversations.js").Turn;
   mail: import("./mailbox.js").Mail;
@@ -129,7 +138,7 @@ export const ref = (t: Task): Ref => ({ id: t.id, revision: t.revision, epoch: t
 export const key = (r: Ref) => [r.id, r.revision, r.epoch].join(":");
 export const redact = (s: string) =>
   s.replace(
-    /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----|(?:xox[baprs]-|xapp-|sk-|gh[pousr]_|github_pat_)[\w-]{8,}|(?:password|secret|token|api[_-]?key)\s*[:=]\s*\S+|Bearer\s+\S+/gi,
+    /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----|AIza[\w-]{32,}|\d{7,12}:[a-zA-Z0-9_-]{30,}|(?:xox[baprs]-|xapp-|sk-|gh[pousr]_|github_pat_)[\w-]{8,}|(?:password|secret|token|api[_-]?key)\s*[:=]\s*\S+|Bearer\s+\S+/gi,
     "[redacted]",
   );
 export const errorText = (e: unknown) =>
