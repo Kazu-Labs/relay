@@ -8,6 +8,10 @@
 
 ![Relay dashboard showing simulated tasks, project reviews and providers](docs/media/overview.png)
 
+### Use Relay.app on a Mac
+
+The [Mac setup wizard](docs/mac-wizard.md) checks your clients, offers a private install, opens subscription sign-ins, connects Slack and prepares a practice task with Docker and Chromium. Fresh Mac app profiles have a $0 daily API budget. Developer previews require validation on real Macs before a signed release.
+
 ### Try it without accounts
 
 From the source directory with Node 24.14+ run

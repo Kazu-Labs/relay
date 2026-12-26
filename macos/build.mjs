@@ -51,7 +51,6 @@ writeFileSync(
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>6</string>
 <key>CFBundleShortVersionString</key><string>${version.split("-")[0]}</string>
-<key>NSAppleEventsUsageDescription</key><string>Open Terminal for the provider login you requested.</string>
 <key>LSUIElement</key><true/>
 </dict></plist>`,
 );

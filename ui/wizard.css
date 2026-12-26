@@ -1,0 +1,371 @@
+.setup-open > :is(aside, main) {
+  display: none;
+}
+#wizard:not([hidden]) {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 36px 18px;
+  background: radial-gradient(ellipse at 12% 95%, #dcebe2, transparent 55%), #f2f4ee;
+}
+.w-panel {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  width: min(100%, 910px);
+  min-height: 594px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: white;
+  box-shadow:
+    0 20px 60px #0f362218,
+    0 0 0 1px #14383312;
+}
+.w-rail {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(150deg, #102f2b, #15463f);
+  padding: 38px 26px;
+  color: white;
+}
+.w-brand,
+.w-steps > div,
+.w-private,
+.w-top,
+.w-row,
+.w-foot,
+.w-foot > div,
+.w-ok,
+.w-code {
+  display: flex;
+  align-items: center;
+}
+.w-brand {
+  gap: 12px;
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.9px;
+  margin-left: 6px;
+}
+.w-private {
+  margin: auto 0 0 6px;
+  font-size: 13px;
+  color: #c1e3d6;
+  gap: 7px;
+}
+#wizard svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.w-steps {
+  margin: 55px 0 100px;
+}
+.w-steps > div {
+  color: #aeccc2;
+  gap: 14px;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 12px 8px;
+  position: relative;
+}
+.w-steps > div + div:before {
+  position: absolute;
+  content: "";
+  left: 25px;
+  height: 24px;
+  bottom: calc(100% - 12px);
+  border-left: 1px solid #60827c;
+}
+.w-steps span,
+.w-symbol {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #578078;
+  width: 35px;
+  height: 35px;
+  flex: none;
+}
+.w-steps .current span,
+.w-steps .past span {
+  background: #b7efb1;
+  color: #123833;
+  border-color: transparent;
+}
+.w-steps .current {
+  color: white;
+}
+.w-steps .past span {
+  background: #295948;
+  color: #b7efb1;
+}
+.w-orbit {
+  position: absolute;
+  bottom: 87px;
+  left: 31%;
+  z-index: -1;
+  transform: rotate(-29deg);
+}
+.w-orbit i {
+  width: 475px;
+  height: 96px;
+  border: 1px solid #9cebc555;
+  border-radius: 50%;
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+.w-orbit i:nth-child(2) {
+  height: 148px;
+}
+.w-orbit i:nth-child(3) {
+  height: 194px;
+}
+.w-orbit i:after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  background: #a6e6a6;
+  border-radius: 50%;
+  left: 72%;
+  top: 4%;
+}
+.w-orbit i:nth-child(2):after {
+  left: 51%;
+  top: -2%;
+}
+.w-orbit i:nth-child(3):after {
+  left: 62%;
+  top: 0;
+}
+.w-main {
+  display: flex;
+  flex-direction: column;
+  padding: 38px 49px 14px;
+  min-width: 0;
+}
+.w-top,
+.w-foot,
+.w-code {
+  justify-content: space-between;
+  gap: 10px;
+}
+.w-top > span {
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 1.6px;
+  color: #28715d;
+}
+#wizard .w-text,
+#wizard .w-back {
+  border: none;
+  padding: 5px 0;
+  background: none;
+  color: var(--green);
+}
+#wizard .w-text:hover,
+#wizard .w-back:hover {
+  text-decoration: underline;
+}
+.w-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  align-items: stretch;
+}
+.w-view h1 {
+  margin: 24px 0 7px;
+  font-size: 35px;
+  letter-spacing: -1.45px;
+}
+.w-view p {
+  font-size: 16px;
+  margin: 0 0 24px;
+  line-height: 1.55;
+}
+.w-list {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 18px;
+}
+.w-row {
+  padding: 15px 0;
+  gap: 14px;
+}
+.w-row + .w-row {
+  border-top: 1px solid #e9ede9;
+}
+.w-row > div:nth-child(2) {
+  flex: 1;
+}
+.w-symbol {
+  background: #edf4ef;
+  border: none;
+  border-radius: 11px;
+  width: 39px;
+  height: 39px;
+}
+.w-symbol.claude {
+  background: #fcf0e9;
+  color: #bd532b;
+}
+.w-symbol.codex {
+  background: #edf0ff;
+  color: #405bc3;
+}
+.w-row small {
+  margin-top: 1px;
+}
+.w-ok {
+  font-size: 13px;
+  font-weight: 600;
+  color: #277253;
+  gap: 4px;
+}
+#wizard .w-ok svg {
+  width: 15px;
+}
+.w-note,
+.w-command,
+.w-code {
+  margin: 18px 0;
+  font-size: 14px;
+  color: #536961;
+  line-height: 1.5;
+}
+.w-command,
+.w-code {
+  background: #edf5ee;
+  padding: 18px;
+  margin: 0 0 14px;
+  border-radius: 12px;
+  color: #153e33;
+}
+.w-code code {
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+.w-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  justify-content: end;
+}
+.w-foot > div {
+  gap: 16px;
+}
+.w-foot .w-back {
+  margin-right: auto;
+}
+#wizard .w-next {
+  background: #195a47;
+  color: white;
+  border-color: #195a47;
+  padding: 12px 20px;
+  border-radius: 10px;
+}
+#wizard .w-next:hover {
+  background: #123833;
+}
+.w-status {
+  padding-top: 9px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--green);
+}
+.w-status.error {
+  color: #ac3824;
+}
+#wizard[aria-busy] button {
+  opacity: 0.6;
+  cursor: progress;
+}
+#wizard a {
+  color: #195a47;
+  font-size: 14px;
+  font-weight: 600;
+}
+.w-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.w-fields input {
+  min-width: 0;
+  width: 100%;
+}
+.w-view ol {
+  margin: 0 0 22px;
+  padding-left: 22px;
+}
+.w-view li {
+  margin-bottom: 9px;
+}
+.w-view li::marker {
+  color: #267660;
+  font-weight: bold;
+}
+@media (max-width: 780px) {
+  #wizard:not([hidden]) {
+    display: block;
+    padding: 0;
+  }
+  .w-panel {
+    display: block;
+    border-radius: 0;
+    min-height: 100dvh;
+  }
+  .w-rail {
+    padding: 20px;
+  }
+  .w-steps {
+    margin: 14px 0 0;
+    display: flex;
+    justify-content: space-around;
+  }
+  .w-steps > div {
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+  }
+  .w-steps > div + div:before,
+  .w-private,
+  .w-orbit {
+    display: none;
+  }
+  .w-main {
+    padding: 21px;
+  }
+  .w-view h1 {
+    font-size: 28px;
+  }
+  .w-foot,
+  .w-foot > div {
+    flex-wrap: wrap;
+  }
+  .w-row {
+    gap: 9px;
+  }
+  .w-row small {
+    font-size: 12px;
+  }
+  .w-symbol {
+    width: 29px;
+    height: 29px;
+  }
+  .w-list {
+    padding: 0 10px;
+  }
+  .w-fields {
+    grid-template-columns: 1fr;
+  }
+  .w-row button {
+    padding: 7px;
+  }
+}

@@ -11,6 +11,18 @@ import { briefing, forget, search, transcript } from "./history.js";
 import { metrics, privacy } from "./intelligence.js";
 import { listMemory, removeMemory } from "./memory.js";
 import { cloudTransport, initMode, modes } from "./modes.js";
+import {
+  buildRunner,
+  clientsReady,
+  dockerReady,
+  installClients,
+  manifest,
+  openUtility,
+  personal,
+  practice,
+  signIn,
+  slackAccount,
+} from "./onboarding.js";
 import { halt, permissions, unlock } from "./safety.js";
 import { imageId, runnerImage } from "./sandbox.js";
 import { doctor } from "./service.js";
@@ -123,6 +135,10 @@ export function snapshot(db: Store, demo = false) {
     events: db.logs().map(({ at, kind, subject }) => ({ at, kind, subject })),
     home: db.root,
     platform: process.platform,
+    onboarding: !demo && !!db.meta("onboarding"),
+    personal: personal(),
+    slackSaved: !!(process.env.SLACK_APP_TOKEN && process.env.SLACK_BOT_TOKEN),
+    practice: !!db.meta("practice"),
   };
 }
 export function revoke(db: Store) {
@@ -252,7 +268,13 @@ function cliArgs(...args: string[]) {
   ];
 }
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
-async function operation(db: Store, action: string, input: unknown, demo: boolean) {
+async function operation(
+  db: Store,
+  action: string,
+  input: unknown,
+  demo: boolean,
+  signal: AbortSignal,
+) {
   if (action === "status") return snapshot(db, demo);
   if (action === "eraseNote")
     return db.tx(() => removeMemory(db, z.string().parse(input)))
@@ -379,18 +401,55 @@ async function operation(db: Store, action: string, input: unknown, demo: boolea
   if (action === "login") {
     const agent = z.enum(["codex", "claude"]).parse(input);
     if (mode(agent) !== "subscription") throw Error("Switch the agent to subscription mode first.");
-    const cmd = `RELAY_HOME=${quote(db.root)} ${[process.execPath, ...cliArgs("login", agent)].map(quote).join(" ")}`;
-    if (process.platform !== "darwin") return cmd;
-    execFileSync(
-      "/usr/bin/osascript",
-      [
-        "-e",
-        'on run argv\n tell application "Terminal" to do script (item 1 of argv)\n tell application "Terminal" to activate\nend run',
-        cmd,
-      ],
-      { stdio: "ignore", timeout: 15000 },
-    );
-    return "Complete the provider login in Terminal.";
+    if (process.platform !== "darwin")
+      return `RELAY_HOME=${quote(db.root)} ${[process.execPath, ...cliArgs("login", agent)].map(quote).join(" ")}`;
+    await signIn(db, agent, signal);
+    await doctor(db);
+    const state = db.meta<{ state: string }>(`health-${agent}-subscription`)?.state;
+    if (state !== "login verified" && state !== "capacity")
+      throw Error("Subscription unverified. Check your personal plan and sign in again.");
+    return state;
+  }
+  if (action.startsWith("wizard.")) {
+    if (process.platform !== "darwin" || !personal())
+      throw Error("Use a personal Mac profile with paid APIs off.");
+    switch (action) {
+      case "wizard.tools":
+        return clientsReady();
+      case "wizard.install":
+        if (running(db)) throw Error("Stop the listener before installing clients.");
+        return installClients(db, signal);
+      case "wizard.manifest":
+        return manifest();
+      case "wizard.slack": {
+        if (running(db) || db.meta("owner"))
+          throw Error("Stop the listener and use an unpaired profile.");
+        const { tokens, team } = await slackAccount(input);
+        if (db.meta("owner") || db.meta("revoked") || signal.aborted)
+          throw Error("Setup changed. Check the profile.");
+        settings(db, { selected: process.env.RELAY_MODE || "awake", values: tokens });
+        return team;
+      }
+      case "wizard.check":
+        return dockerReady();
+      case "wizard.open":
+        await openUtility(input);
+        return true;
+      case "wizard.build":
+        await buildRunner(signal);
+        return dockerReady();
+      case "wizard.practice": {
+        const { runner, git } = await dockerReady();
+        if (!git || !runner)
+          throw Error("Check Git and Docker before creating the practice project.");
+        return practice(db);
+      }
+      case "wizard.finish":
+        if (!db.meta("owner") || snapshot(db).link !== "connected")
+          throw Error("Connect and pair Slack before finishing.");
+        db.put("meta", "onboarding", false);
+        return true;
+    }
   }
   if (action === "project") {
     const { name, path } = z
@@ -458,6 +517,8 @@ export async function dashboard(db: Store, demo = false, open = false) {
       const item = new Map([
         ["/", ["index.html", "text/html"]],
         ["/app.js", ["app.js", "text/javascript"]],
+        ["/wizard.js", ["wizard.js", "text/javascript"]],
+        ["/wizard.css", ["wizard.css", "text/css"]],
         ["/style.css", ["style.css", "text/css"]],
         ["/mark.svg", ["mark.svg", "image/svg+xml"]],
       ]).get(req.url ?? "");
@@ -481,7 +542,9 @@ export async function dashboard(db: Store, demo = false, open = false) {
       }
       const { action, input } = JSON.parse(raw);
       timer.refresh();
-      const result = await operation(db, action, input, demo);
+      const abort = new AbortController();
+      res.once("close", () => abort.abort());
+      const result = await operation(db, z.string().parse(action), input, demo, abort.signal);
       end(200, JSON.stringify(result), "application/json");
     } catch (e) {
       end(

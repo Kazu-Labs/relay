@@ -50,8 +50,7 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
         if defaults.bool(forKey: "resumeOnOpen"),
            let mode = defaults.string(forKey: "lastMode"), ["awake", "cloud"].contains(mode) {
             start(mode)
-        } else if !FileManager.default.fileExists(atPath: home(false).appendingPathComponent(".env").path)
-                    && !FileManager.default.fileExists(atPath: home(true).appendingPathComponent(".env").path) {
+        } else if FileManager.default.fileExists(atPath: home(false).appendingPathComponent(".env").path) || !FileManager.default.fileExists(atPath: home(true).appendingPathComponent(".env").path) {
             dashboard("awake")
         }
     }
@@ -119,7 +118,7 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             if let old = dashboards[mode], old.isRunning { old.terminate() }
-            let runner = process(config, root, ["dashboard", "--mode", mode, "--open"])
+            let runner = process(config, root, ["dashboard", "--mode", mode, "--open", "--wizard"])
             try runner.run()
             dashboards[mode] = runner
         } catch { alert("Could not launch the local dashboard. Check the installation.") }
@@ -168,7 +167,7 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
         stopping = false
         refresh()
         if quitting { NSApp.reply(toApplicationShouldTerminate: true) }
-        else if failed { alert("The local process stopped. Check for an existing listener and run relay doctor in the selected profile.") }
+        else if failed { alert("The local process stopped. Open Setup and check the listener and subscription logins.") }
     }
 
     @objc private func stop() {

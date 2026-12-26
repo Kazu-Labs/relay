@@ -8,6 +8,8 @@ From the source directory with Node 24.14+ and pnpm 11.25.0, run `pnpm install -
 
 ## Connect a Mac
 
+If you have Relay.app, use the [Mac setup wizard](mac-wizard.md) without Terminal. The commands below are for source checkouts.
+
 Install the [official clients and prerequisites](modes.md#install-once). Choose one profile for your Slack app.
 
 | Goal | Command on the Mac | Setup |
@@ -21,7 +23,7 @@ On first use the profile is initialized. An existing profile keeps its settings.
 ![Setup screen with synthetic data](media/setup.png)
 
 1. Open Setup. Save only the fields you want to set. Blank fields preserve previous values. Stop the service first. Secret fields write to the profile’s private .env or worker.json. Keep these outside Git and backups shared with others. Editing worker.json does not update a running Worker. Deploy changes separately.
-2. Leave paid chats off and the Chief key blank for a subscription-only start. Disable provider-side overages. Use the login buttons and finish each provider’s own login in Terminal. Check logins. A missing or incompatible login blocks that destination.
+2. Leave paid chats off and the Chief key blank for a subscription-only start. Disable provider-side overages. Use the login buttons and finish each provider’s own login in your browser on macOS. Check logins. A missing or incompatible login blocks that destination.
 3. Start the listener once through Setup, the CLI or the menu. A listener started from Setup runs independently of the browser and menu. Stop it in Setup or with `pnpm relay stop`. A menu-started listener stops when you quit the app. In Socket Mode generate a pairing code and send it in your private Slack DM within ten minutes. In cloud mode send `identity` after deploying, then finish the Mac link setup.
 4. Try `new Codex Trip | Suggest two activities` and `continue Trip | Pick one`. This uses subscription allowance. Chat sessions run without tools. To run commands, register a trusted Git project in Projects, build the [Docker runner](execution.md), then ask for a project review. New dashboard registrations start read-only. Configure independent tests and browser checks with the CLI.
 5. Use Safety for usage, recent provider status and uncertain deliveries. The dashboard reads the local database. In cloud mode ask Slack for `usage` to see cloud API costs and `mac usage` for local subscriptions. A heartbeat shows process health. It cannot establish that a provider will accept the next request.

@@ -36,6 +36,7 @@ import { metrics, privacy, scorecard } from "./intelligence.js";
 import { identity, linkOwner, stdioExchange } from "./link.js";
 import { listMemory } from "./memory.js";
 import { cloudRequest, cloudTransport, initMode, keepAwake, modes } from "./modes.js";
+import { firstRun, macPath } from "./onboarding.js";
 import { status } from "./router.js";
 import { halt, permissions, unlock } from "./safety.js";
 import { execution, imageId, runnerImage } from "./sandbox.js";
@@ -62,6 +63,7 @@ const db = new Store(
       ? join(home, "demo")
       : home,
 );
+if (process.platform === "darwin" && !preview) process.env.PATH = macPath(home);
 if (preview || process.argv[2] === "demo") {
   process.env.RELAY_CODEX_MODE = "subscription";
   process.env.RELAY_CLAUDE_MODE = "subscription";
@@ -200,11 +202,13 @@ cli
   .description("Open the private local control center")
   .option("--demo", "Use a disposable offline showcase")
   .option("--open", "Open the browser on macOS")
+  .option("--wizard", "Use the guided Mac setup for a fresh profile")
   .addOption(selectMode())
   .action(async (o) => {
     if (preview) showcase(db);
     else if (!existsSync(join(home, ".env"))) {
-      initMode(home, modes.parse(o.mode));
+      if (o.wizard && o.mode === "awake") firstRun(db);
+      else initMode(home, modes.parse(o.mode));
       dotenv.config({ path: join(home, ".env"), quiet: true });
     }
     const { url } = await dashboard(db, preview, o.open);

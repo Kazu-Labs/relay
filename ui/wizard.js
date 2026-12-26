@@ -1,0 +1,298 @@
+const paths = {
+  tools: "M3 5h18v12H3zM8 21h8M12 17v4",
+  login: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0",
+  dm: "M4 4h16v13H9l-5 4zM8 9h8M8 12h5",
+  task: "m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16",
+  done: "m5 12 4 4L19 6",
+  lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
+  claude: "M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18",
+  codex: "M4 5h16v14H4zM8 9l3 3-3 3m5 0h3",
+};
+const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
+const button = (label, name, cls = "") =>
+  `<button type="button" class="${cls}" data-step="${name}">${label}</button>`;
+const link = (text, url) =>
+  `<a href="${url}" target="_blank" rel="noreferrer noopener">${text}</a>`;
+const note = (body) => `<div class="w-note">${body}</div>`;
+const row = (symbol, title, hint, action = "") =>
+  `<div class="w-row"><div class="w-symbol ${symbol}">${icon(symbol)}</div><div><strong>${title}</strong><small>${hint}</small></div>${action}</div>`;
+const ready = (label = "Ready") => `<span class="w-ok">${icon("done")}${label}</span>`;
+const task =
+  "team playground claude then codex | Fix only index.html so clicking Start changes the button label to Ready. Run node --test. Leave the tests and server unchanged.";
+const stages = [
+  ["tools", "This Mac"],
+  ["login", "Subscriptions"],
+  ["dm", "Slack connection"],
+  ["task", "First task"],
+];
+export function guide(api, initial, esc, exit) {
+  const root = document.querySelector("#wizard");
+  let info = initial,
+    tools = {},
+    manifest = {},
+    checks = {},
+    step = info.paired ? 3 : info.slackSaved ? 2 : 0,
+    busy = false,
+    code = "",
+    team = "",
+    showTokens = !info.slackSaved,
+    waiting = 0,
+    closed = false;
+  const next = (label, name = "next") => button(label, name, "w-next");
+  const body = root;
+  document.body.classList.add("setup-open");
+  root.hidden = false;
+  const verified = (i) =>
+    info.providers[i].method === "subscription" &&
+    ["login verified", "capacity"].includes(info.providers[i].status);
+  const connected = () => info.link === "connected";
+  const slackUrl = () =>
+    `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(manifest.json || "")}`;
+  const title = (h, p) => `<h1>${h}</h1><p>${p}</p>`;
+  const toolsView = () => {
+    const both = tools.claude && tools.codex;
+    const pinned = tools.claude === "2.1.358" && tools.codex === "0.180.0";
+    return (
+      title(
+        "Welcome to Relay",
+        "Send a Slack DM from anywhere. Let Claude Code make a change on your Mac and Codex check the result.",
+      ) +
+      `<div class="w-list">${row("tools", "Relay for Mac", "Includes Node.js and the local dashboard", ready())}${row("codex", "Codex", tools.codex ? `Version ${esc(tools.codex)}` : "Official OpenAI client", tools.codex ? ready("Found") : "")}${row("claude", "Claude Code", tools.claude ? `Version ${esc(tools.claude)}` : "Official Anthropic client", tools.claude ? ready("Found") : "")}</div>` +
+      note(
+        both
+          ? "Your clients are available. Next, verify each subscription directly with its provider."
+          : "Relay will download both official clients from npm into a private folder. Your existing installations stay in place.",
+      ) +
+      footer(
+        both
+          ? (pinned ? "" : button("Install tested versions", "install", "w-text")) +
+              next("Continue →", "verify")
+          : next("Install clients", "install"),
+      )
+    );
+  };
+  const accounts = () =>
+    title(
+      "Connect your accounts",
+      "Use your existing subscriptions. Each button opens the provider’s sign-in page in your browser.",
+    ) +
+    `<div class="w-list">${["codex", "claude"].map((k, i) => row(k, i ? "Claude Code" : "Codex", i ? "Claude.ai Pro or Max" : "ChatGPT Plus or Pro", verified(i) ? ready(info.providers[i].status === "capacity" ? "At limit" : "Verified") : button("Sign in", k))).join("")}</div>` +
+    note(
+      "Relay checks the login type before every task. Disable extra usage and automatic purchases in your provider settings to avoid overages.",
+    ) +
+    footer(
+      verified(0) && verified(1)
+        ? next("Connect Slack →")
+        : button("Check logins", "verify", "w-next"),
+    );
+  function slack() {
+    if (showTokens && !info.alive && !info.paired)
+      return (
+        title(
+          "Connect Slack",
+          "Create one private Slack app for this Mac. You’ll need permission to install it in your workspace.",
+        ) +
+        `<ol><li>${link("Create the Relay app in Slack", slackUrl())}, choose a workspace and review the permissions. If Slack asks for a manifest, ${button("copy the YAML", "manifest", "w-text")} and paste it.</li>
+  <li>In <b>Basic Information → App-Level Tokens</b>, generate a token with <code>connections:write</code>.</li>
+  <li>In <b>OAuth &amp; Permissions</b>, install to your workspace and copy the Bot User OAuth Token.</li></ol>
+  <div class="w-fields"><label>App token<input id="w-app" type="password" autocomplete="off" placeholder="xapp-…" maxlength="500"></label><label>Bot token<input id="w-bot" type="password" autocomplete="off" placeholder="xoxb-…" maxlength="500"></label></div><small>Use the same app for both. Saved in a private file on this Mac.</small>` +
+        footer(next("Verify and save", "save"))
+      );
+    if (!connected())
+      return (
+        title(
+          "Start the listener",
+          "Relay uses Slack Socket Mode. You don’t need a public server.",
+        ) +
+        row(
+          "dm",
+          esc(team || "Slack workspace"),
+          info.alive ? "Connecting to Slack…" : "Tokens saved",
+          info.alive ? button("Stop", "stop") : info.paired ? "" : button("Edit tokens", "edit"),
+        ) +
+        note(
+          info.selected === "awake"
+            ? "Keep this Mac online with the lid open. Relay prevents idle sleep while the listener runs. Stop it from Setup at any time."
+            : "This Mac will follow its normal sleep settings. Slack may miss messages while it sleeps.",
+        ) +
+        footer(info.alive ? button("Check connection", "refresh") : next("Start listener", "start"))
+      );
+    return (
+      title(
+        "Pair your private DM",
+        "Open Slack → Apps → Relay → Messages. Only the first DM with the correct code will control this workspace.",
+      ) +
+      row("dm", esc(team || "Slack workspace"), "Socket Mode", ready("Connected")) +
+      (info.paired
+        ? note("Your private DM is paired. Send usage there to check both subscriptions.")
+        : code
+          ? `<div class="w-code"><code>${esc(code)}</code>${button("Copy code", "copy")}</div><p>Send the code alone within 10 minutes. Waiting for your DM…</p>${button("Get a new code", "pair", "w-text")}`
+          : note(
+              "Keep your pairing code private. The code can be used once and expires in ten minutes.",
+            )) +
+      (!info.paired ? button("Stop to change tokens", "stop", "w-text") : "") +
+      footer(
+        info.paired
+          ? next("Continue →")
+          : code
+            ? button("Check pairing", "refresh")
+            : next("Generate code", "pair"),
+      )
+    );
+  }
+  function sandbox() {
+    if (!info.paired || !connected()) return slack();
+    if (info.practice && checks.runner && checks.git)
+      return (
+        title(
+          "Your first team task",
+          "Copy this message into your main Relay DM. The agents will use subscription allowance only after you approve.",
+        ) +
+        `<div class="w-command">${esc(task)}</div>` +
+        row("claude", "Claude Code", "Fixes the button in an isolated copy") +
+        row("codex", "Codex", "Reviews the patch after Node and Chromium pass") +
+        note(
+          "Use the exact approval command from Slack. Check both reports and the diff before accepting. Nothing merges automatically.",
+        ) +
+        footer(button("Copy task", "task") + next("Finish setup", "finish"))
+      );
+    return (
+      title(
+        "Try a coding task",
+        "Your DM is paired. You can start chatting now, or prepare a practice repository for a two-agent review.",
+      ) +
+      `<div class="w-list">${row("tools", "Git", "Apple Command Line Tools", checks.git ? ready() : button("Install Git", "git"))}${row("tools", "Docker Desktop", "Runs tests in isolated containers", checks.online ? ready() : checks.docker ? button("Open Docker", "docker") : link("Get Docker", "https://docs.docker.com/desktop/setup/install/mac-install/"))}${row("task", "Test runner", "Node tests and a Chromium browser", checks.runner ? ready() : checks.online ? button("Build runner", "build") : "")}</div>` +
+      note(
+        "Playground is a new Git project with a broken button. Edits require your approval. Building the runner downloads Docker layers and may take several minutes.",
+      ) +
+      footer(
+        button("Finish with chat", "finish", "w-text") +
+          (checks.git && checks.runner
+            ? next("Create Playground", "practice")
+            : next("Check again", "check")),
+      )
+    );
+  }
+  function footer(actions) {
+    return `<div class="w-foot">${step > 0 ? button("Back", "back", "w-back") : ""}<div>${actions}</div></div>`;
+  }
+  function paint() {
+    if (closed) return;
+    if (step === 3 && (!info.paired || !connected())) step = 2;
+    body.innerHTML = `<div class="w-panel"><div class="w-rail"><div class="w-brand"><img src="/mark.svg" width="36" alt="">Relay</div><div class="w-steps">${stages.map(([k, v], i) => `<div class="${step === i ? "current" : step > i ? "past" : ""}" ${step === i ? 'aria-current="step"' : ""}><span>${icon(step > i ? "done" : k)}</span>${v}</div>`).join("")}</div>
+   <div class="w-orbit"><i></i><i></i><i></i></div>
+   <div class="w-private">${icon("lock")}Personal workspace</div></div>
+   <div class="w-main"><div class="w-top"><span>STEP 0${step + 1} / 04</span>${button("Dashboard", "leave", "w-text")}</div>
+   <div class="w-view">${[toolsView, accounts, slack, sandbox][step]()}</div><div class="w-status" role="status"></div></div></div>`;
+  }
+  function status(text, error = false) {
+    const target = root.querySelector(".w-status");
+    if (target) {
+      target.textContent = text;
+      target.classList.toggle("error", error);
+    }
+  }
+  async function act(a) {
+    if (busy || closed) return;
+    if (a === "leave" || a === "finish") {
+      if (a === "finish") await api("wizard.finish");
+      closed = true;
+      clearInterval(timer);
+      root.hidden = true;
+      root.innerHTML = "";
+      root.onclick = null;
+      document.body.classList.remove("setup-open");
+      return exit();
+    }
+    const pending = {
+      init: "Checking this Mac…",
+      install: "Downloading and verifying both clients. This may take a few minutes…",
+      codex: "Finish ChatGPT sign-in in your browser…",
+      claude: "Finish Claude.ai sign-in in your browser…",
+      save: "Verifying both tokens with Slack…",
+      verify: "Checking your subscriptions…",
+      build: "Building the test runner. Keep this tab open…",
+      start: "Starting the Slack listener…",
+      practice: "Creating the practice project…",
+    };
+    busy = true;
+    root.setAttribute("aria-busy", "true");
+    status(pending[a] || "Checking…");
+    try {
+      if (a === "manifest" || a === "copy" || a === "task") {
+        const value = a === "manifest" ? manifest.yaml : a === "task" ? task : code;
+        try {
+          await navigator.clipboard.writeText(value);
+          status("Copied to clipboard.");
+        } catch {
+          const text = document.createElement("textarea");
+          text.value = value;
+          text.readOnly = true;
+          root.querySelector(".w-view").prepend(text);
+          text.select();
+          status("Press ⌘C to copy the selected text.");
+        }
+        return;
+      }
+      if (a === "init") manifest = await api("wizard.manifest");
+      if (a === "init" || (a === "back" && step === 1)) tools = await api("wizard.tools");
+      if (a === "back") step--;
+      if (a === "next") step++;
+      if (a === "edit") showTokens = !info.paired;
+      if (a === "install" || a === "verify") {
+        if (a === "install") tools = await api("wizard.install");
+        step = 1;
+        paint();
+        status(pending.verify);
+        await api("doctor");
+      }
+      if (a === "codex" || a === "claude") await api("login", a);
+      if (a === "save") {
+        const values = {
+          SLACK_APP_TOKEN: root.querySelector("#w-app").value.trim(),
+          SLACK_BOT_TOKEN: root.querySelector("#w-bot").value.trim(),
+        };
+        if (
+          !values.SLACK_APP_TOKEN.startsWith("xapp-") ||
+          !values.SLACK_BOT_TOKEN.startsWith("xoxb-")
+        )
+          throw Error("Enter the app token and bot token in their matching fields.");
+        team = await api("wizard.slack", values);
+        showTokens = false;
+      }
+      if (a === "start" || a === "stop") {
+        await api(a);
+        waiting = a === "start" ? Date.now() : 0;
+        code = "";
+      }
+      if (a === "pair") code = (await api("pair")).split(" · ").at(-1);
+      if (a === "git" || a === "docker") await api("wizard.open", a);
+      if (a === "build") checks = await api("wizard.build");
+      if (a === "practice") await api("wizard.practice");
+      info = await api("status");
+      if (step === 3 && a !== "build") checks = await api("wizard.check");
+      if (info.paired) code = "";
+      paint();
+      if (a === "verify" && (!verified(0) || !verified(1)))
+        status("Sign in to both services to continue.");
+      if (waiting && connected()) waiting = 0;
+      if (waiting && Date.now() - waiting > 25000 && !info.alive) {
+        waiting = 0;
+        status("Listener stopped. Verify both tokens and Socket Mode, then retry.", true);
+      }
+    } finally {
+      busy = false;
+      root.removeAttribute("aria-busy");
+    }
+  }
+  const run = (a) => act(a).catch((e) => status(e.message, true));
+  root.onclick = (e) => {
+    const button = e.target.closest("[data-step]");
+    if (button) run(button.dataset.step);
+  };
+  const timer = setInterval(() => {
+    if (step === 2 && !document.hidden && (waiting || info.alive) && !info.paired) run("refresh");
+  }, 2500);
+  paint();
+  run("init");
+}

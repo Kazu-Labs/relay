@@ -1,11 +1,11 @@
 // Always stage from a fresh directory. Never ship development credentials or a CLI login.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export function runtime(dir) {
+export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_modules/npm")) {
   mkdirSync(dir, { recursive: true });
   for (const file of [
     "package.json",
@@ -25,9 +25,11 @@ export function runtime(dir) {
       copyFileSync(join("dist", js), join(dir, "dist", js));
     }
   for (const [folder, files] of Object.entries({
-    ui: ["index.html", "app.js", "style.css", "mark.svg"],
+    ui: ["index.html", "app.js", "style.css", "mark.svg", "wizard.js", "wizard.css"],
+    "macos/clients": ["package.json", "package-lock.json"],
     docs: [
       "modes.md",
+      "mac-wizard.md",
       "setup.md",
       "conversations.md",
       "execution.md",
@@ -36,11 +38,20 @@ export function runtime(dir) {
       "workflows.md",
       "integrations.md",
     ],
-    runner: ["bridge.mjs", "browser.mjs", "Dockerfile", "package.json", "package-lock.json"],
+    runner: [
+      ".dockerignore",
+      "bridge.mjs",
+      "browser.mjs",
+      "Dockerfile",
+      "package.json",
+      "package-lock.json",
+    ],
   })) {
-    mkdirSync(join(dir, folder));
+    mkdirSync(join(dir, folder), { recursive: true });
     for (const file of files) copyFileSync(join(folder, file), join(dir, folder, file));
   }
+  cpSync(npm, join(dir, "macos/npm"), { recursive: true, verbatimSymlinks: true });
+  execFileSync(process.execPath, [join(dir, "macos/npm/bin/npm-cli.js"), "--version"]);
   execFileSync(
     "pnpm",
     ["install", "--prod", "--ignore-scripts", "--no-optional", "--frozen-lockfile"],

@@ -99,6 +99,7 @@ function setup() {
     (data.demo
       ? '<div class="banner">Offline demo · account and file changes are disabled.</div>'
       : "") +
+    (canGuide() ? act("Open setup wizard", "guide", "", "primary") : "") +
     '<form id="settings">' +
     box(
       "1. Choose where to run",
@@ -117,7 +118,7 @@ function setup() {
     "</form>" +
     box(
       "4. Sign in with your subscriptions",
-      `<div class="line">${act("Log in to Codex", "login", "codex")}${act("Log in to Claude Code", "login", "claude")}${act("Check logins", "doctor")}</div><p>Use the official login window. Never paste login tokens into Slack.</p>`,
+      `<div class="line">${act("Log in to Codex", "login", "codex")}${act("Log in to Claude Code", "login", "claude")}${act("Check logins", "doctor")}</div><p>Finish sign-in in the provider’s browser window. Never paste login tokens into Slack.</p>`,
     ) +
     box(
       "5. Start and verify",
@@ -281,9 +282,25 @@ function render() {
   };
   $("#content").innerHTML = top + pages[page]();
 }
+let guideOpen = false;
+function canGuide() {
+  return !data.demo && data.platform === "darwin" && data.personal && !data.revoked;
+}
+async function wizard() {
+  const { guide } = await import("./wizard.js");
+  guideOpen = true;
+  guide(api, data, escapeText, async () => {
+    guideOpen = false;
+    data = await api("status");
+    page = data.paired ? "Overview" : "Setup";
+    await refresh();
+  });
+}
 async function refresh(force = true) {
+  if (guideOpen) return;
   const previous = data;
   data = await api("status");
+  if (!page && data.onboarding && canGuide()) return wizard();
   if (!page) page = data.demo || data.paired ? "Overview" : "Setup";
   if (
     force ||
@@ -300,6 +317,7 @@ async function refresh(force = true) {
 }
 async function click(b) {
   const { action: a, id } = b.dataset;
+  if (a === "guide") return wizard();
   if (a === "nav") {
     $("#toast").hidden = true;
     page = id;

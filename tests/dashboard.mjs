@@ -45,7 +45,10 @@ try {
   );
   await shot("search");
   await page.locator("#results button").click();
-  await page.getByText("Which pricing experiment comes first?").waitFor({ timeout: 3000 });
+  await page
+    .locator("#details")
+    .getByText("Which pricing experiment comes first?")
+    .waitFor({ timeout: 3000 });
   await shot("history");
   await click("Close");
   for (const x of ["Projects", "Activity", "Safety", "Setup", "Tasks"]) {
