@@ -27,6 +27,7 @@ const click = (name) =>
   page.getByRole("button", { name, exact: true }).first().click({ timeout: 4000 });
 try {
   await page.goto(url);
+  await page.locator("#return a").click();
   await page.waitForSelector("h1", { timeout: 5000 });
   await shot("overview");
   await page.getByText("Refine the mobile checkout").first().click();

@@ -1,8 +1,14 @@
 # Your first Relay workspace
 
+## Guided demo
+
+The public-facing example is a simulation with two editable plans, a local question field and working before-and-after previews. Try changing the agent order, pausing the run or using **Switch example**. In Reading mode, change the theme and reopen the article. Request a fix, approve the second pass, then repeat that test. The browser runs assertions against the same example components that visitors use. The messages, agent work, elapsed time, example diff and API costs are illustrative. Accepting a change does not modify any files.
+
+The static server (`pnpm demo:web`, port 3000 by default) only serves files listed in `ui/demo/assets.json`. The portable file (`pnpm demo:build`) embeds the fonts, notices and scripts. Neither version calls the dashboard, Slack or an agent. They require no credentials. To evaluate a site integration, use those static assets in their own page. Keep the private dashboard and its control endpoint off public hosts.
+
 ## Try the interface
 
-From the source directory with Node 24.14+ and pnpm 11.25.0, run `pnpm install --frozen-lockfile`, then `pnpm relay dashboard --demo`. Open the private address printed in the terminal. The disposable workspace uses simulated projects and conversations. Click a task for its evidence, search Chats for “pricing”, then try Emergency stop and Unlock. No Slack app, repository, model key or CLI login is needed. Close the tab and end the process with Ctrl+C when done.
+From the source directory with Node 24.14+ and pnpm 11.25.0, run `pnpm install --frozen-lockfile`, then `pnpm relay dashboard --demo`. Open the private address printed in the terminal. Select **Explore the full demo workspace** below the guided example. The disposable workspace uses simulated projects and conversations. Click a task for its evidence, search Chats for “pricing”, then try Emergency stop and Unlock. No Slack app, repository, model key or CLI login is needed. Close the tab and end the process with Ctrl+C when done.
 
 [One-minute silent tour](media/relay-tour.mp4) · [Project overview](media/overview.png) · [Chat search result](media/history.png)
 

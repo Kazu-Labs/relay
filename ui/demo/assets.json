@@ -1,0 +1,10 @@
+{
+  "index.html": "text/html; charset=utf-8",
+  "demo.css": "text/css; charset=utf-8",
+  "demo.js": "text/javascript; charset=utf-8",
+  "inter.woff2": "font/woff2",
+  "newsreader.woff2": "font/woff2",
+  "italic.woff2": "font/woff2",
+  "inter-license.txt": "text/plain; charset=utf-8",
+  "newsreader-license.txt": "text/plain; charset=utf-8"
+}

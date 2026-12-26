@@ -97,6 +97,7 @@ async function shot(name) {
 }
 try {
   await page.goto(url);
+  await page.locator("#return a").click();
   await idle();
   await shot("intro");
   await click("install");

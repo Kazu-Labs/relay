@@ -202,6 +202,8 @@ function render() {
   ]
     .map((k) => act(icon(k) + k, "nav", k, page === k ? "active" : ""))
     .join("");
+  if (d.demo)
+    $("nav").insertAdjacentHTML("beforeend", act(`${icon("Workflows")}Guided demo`, "tour"));
   $("#mode").textContent = d.demo
     ? "Offline demo"
     : d.selected === "cloud"
@@ -318,6 +320,7 @@ async function refresh(force = true) {
 async function click(b) {
   const { action: a, id } = b.dataset;
   if (a === "guide") return wizard();
+  if (a === "tour") return location.assign("/tour/");
   if (a === "nav") {
     $("#toast").hidden = true;
     page = id;

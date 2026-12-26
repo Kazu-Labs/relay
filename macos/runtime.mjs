@@ -4,6 +4,7 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } fro
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import assets from "../ui/demo/assets.json" with { type: "json" };
 
 export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_modules/npm")) {
   mkdirSync(dir, { recursive: true });
@@ -25,7 +26,8 @@ export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_
       copyFileSync(join("dist", js), join(dir, "dist", js));
     }
   for (const [folder, files] of Object.entries({
-    ui: ["index.html", "app.js", "style.css", "mark.svg", "wizard.js", "wizard.css"],
+    ui: ["index.html", "app.js", "style.css", "mark.svg", "wizard.js", "wizard.css", "return.js"],
+    "ui/demo": ["assets.json", ...Object.keys(assets)],
     "macos/clients": ["package.json", "package-lock.json"],
     docs: [
       "modes.md",

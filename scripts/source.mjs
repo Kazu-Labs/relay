@@ -19,7 +19,7 @@ const credential =
   /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:xox[baprs]-|xapp-|sk-|github_pat_|ghp_)[A-Za-z0-9_-]{24,})/;
 for (const file of files) {
   if (privateFile.test(file)) throw Error(`Unexpected private path: ${file}`);
-  if (!/\.(png|mp4)$/.test(file) && credential.test(git("show", `${ref}:${file}`)))
+  if (!/\.(png|mp4|woff2)$/.test(file) && credential.test(git("show", `${ref}:${file}`)))
     throw Error(`Potential credential in ${file}`);
 }
 mkdirSync("dist", { recursive: true });

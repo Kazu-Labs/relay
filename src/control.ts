@@ -498,12 +498,16 @@ async function operation(
 }
 
 export async function dashboard(db: Store, demo = false, open = false) {
+  const tour: Record<string, string> = demo
+    ? JSON.parse(readFileSync(new URL("../ui/demo/assets.json", import.meta.url), "utf8"))
+    : {};
   const secret = randomBytes(32).toString("hex");
   let origin = "";
   const server = createServer(async (req, res) => {
-    const end = (status: number, body: string, type = "text/plain") => {
+    const end = (status: number, body: string | Buffer, type = "text/plain") => {
       res.writeHead(status, {
-        "content-type": `${type}; charset=utf-8`,
+        "content-type":
+          type.startsWith("font/") || type.includes("charset=") ? type : `${type}; charset=utf-8`,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
@@ -514,6 +518,24 @@ export async function dashboard(db: Store, demo = false, open = false) {
     };
     if (`http://${req.headers.host}` !== origin) return end(403, "Denied");
     if (req.method === "GET") {
+      if (demo && req.url?.startsWith("/tour/")) {
+        const name = req.url.slice(6) || "index.html";
+        if (name === "workspace.js")
+          return end(
+            200,
+            readFileSync(new URL("../ui/return.js", import.meta.url)),
+            "text/javascript; charset=utf-8",
+          );
+        if (!Object.hasOwn(tour, name)) return end(404, "Missing");
+        const data = readFileSync(new URL(`../ui/demo/${name}`, import.meta.url));
+        return end(
+          200,
+          name === "index.html"
+            ? data.toString().replace("</body>", '<script src="workspace.js"></script></body>')
+            : data,
+          tour[name],
+        );
+      }
       const item = new Map([
         ["/", ["index.html", "text/html"]],
         ["/app.js", ["app.js", "text/javascript"]],
@@ -563,7 +585,7 @@ export async function dashboard(db: Store, demo = false, open = false) {
   const addr = server.address();
   if (!addr || typeof addr === "string") throw Error("Could not open local controls");
   origin = `http://127.0.0.1:${addr.port}`;
-  const url = `${origin}/#${secret}`;
+  const url = `${origin}/${demo ? "tour/" : ""}#${secret}`;
   if (open && process.platform === "darwin")
     execFileSync("/usr/bin/open", [url], { env: { HOME: process.env.HOME } });
   return { server, url };

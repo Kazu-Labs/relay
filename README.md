@@ -6,7 +6,7 @@
 
 **One Slack DM for Codex, Claude Code, OpenAI and Claude.** Choose whether to keep your Mac awake or let Cloudflare handle Slack while it sleeps.
 
-![Relay dashboard showing simulated tasks, project reviews and providers](docs/media/overview.png)
+![Relay demo showing a Slack request and a two-agent task plan](docs/media/guided-demo.png)
 
 ### Use Relay.app on a Mac
 
@@ -14,13 +14,17 @@ The [Mac setup wizard](docs/mac-wizard.md) checks your clients, offers a private
 
 ### Try it without accounts
 
-From the source directory with Node 24.14+ run
+Open [the interactive demo](ui/demo/index.html) in a browser from a local checkout. Choose **Approve & run** and try changing the cart quantity. **Switch example → Reading mode** demonstrates a bug that needs another review. Messages and agents are simulated. The examples and checks run in your browser.
+
+Run `pnpm demo:build` for a self-contained HTML file at `dist/Relay-demo.html`. For a local web preview, run `pnpm demo:web` and open http://localhost:3000. This serves only static demo assets. See [demo boundaries](docs/controls.md#guided-demo).
+
+To tour the full application from the source directory with Node 24.14+ run
 
 ```sh
 node scripts/setup.mjs
 ```
 
-This installs the pinned dependencies, builds Relay and starts a disposable local dashboard. Open the private address printed in your terminal. On macOS it opens automatically. Try Memory and Workflows. For an interactive terminal simulation run `pnpm demo` with pnpm 11.25.0.
+This installs the pinned dependencies, builds Relay and starts a disposable local dashboard. Open the private address printed in your terminal. On macOS it opens automatically. Select **Explore the full demo workspace** below the tour to try Memory and Workflows. For an interactive terminal simulation run `pnpm demo` with pnpm 11.25.0.
 
 ### Two subscription agents, one review
 
