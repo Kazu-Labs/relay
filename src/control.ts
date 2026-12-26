@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
+import { readChecks, saveChecks, tryChecks } from "./checks.js";
 import { clonePublic, discover, enroll } from "./discovery.js";
 import { bindGitHub } from "./github.js";
 import { briefing, forget, search, transcript } from "./history.js";
@@ -549,6 +550,9 @@ async function operation(
     );
     return "GitHub preferences saved. Each write still needs separate confirmation.";
   }
+  if (action === "readChecks") return readChecks(db, input);
+  if (action === "saveChecks") return saveChecks(db, input);
+  if (action === "tryChecks") return tryChecks(db, input, signal);
   if (action === "discover") return discover(input);
   if (action === "enroll") return enroll(db, input);
   if (action === "clone") return clonePublic(db, input, signal);

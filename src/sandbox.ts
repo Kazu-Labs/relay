@@ -262,7 +262,7 @@ export function viewports(policy: Execution) {
 }
 
 export async function independentChecks(
-  t: Task,
+  t: Task | { scratch: string },
   policy: Execution,
   image: string,
   browserImage: string,
@@ -287,8 +287,8 @@ export async function independentChecks(
         copy(),
         viewport,
         signal,
-        join(t.dir, "..", "..", "evidence", t.id, `r${t.revision}`),
-        policy.visual || process.env.RELAY_VISUAL_REVIEW === "1",
+        "scratch" in t ? t.scratch : join(t.dir, "..", "..", "evidence", t.id, `r${t.revision}`),
+        !("scratch" in t) && (policy.visual || process.env.RELAY_VISUAL_REVIEW === "1"),
       ),
     );
   return results;

@@ -50,18 +50,21 @@ function toast(text) {
     $("#toast").hidden = true;
   }, 6500);
 }
-async function api(action, input) {
+async function api(action, input, signal) {
   const r = await fetch("/control", {
     method: "POST",
+    signal,
     headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" },
     body: JSON.stringify({ action, input }),
   });
+  if (r.status === 413) throw Error("Shorten the request and try again.");
   if (r.status === 403) throw Error("Open the private dashboard link printed by Relay.");
   const result = await r.json();
   if (!r.ok) throw Error(result);
   return result;
 }
 function modal(body) {
+  $("#toast").hidden = true;
   $("#details").innerHTML = body;
   $("dialog").showModal();
 }
@@ -294,7 +297,7 @@ function render() {
     Chats: () =>
       `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
-      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
+      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : act("Checks", "checks", p.id) + act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
     Memory: memoryPage,
     Workflows: workflowsPage,
     Activity: () =>
@@ -347,6 +350,85 @@ async function refresh(force = true) {
     $("#connection").className = data.link === "connected" ? "online" : "";
   }
 }
+function checkEditor({ id, name, updated, branch, head, policy }) {
+  const browser = policy.browser;
+  const command = (value = "") =>
+    `<label>Test command<textarea rows="2" name="tests" spellcheck="false" maxlength="2048" placeholder="node --test">${escapeText(value)}</textarea></label>`;
+  const input = (key, title, placeholder = "", fallback = "") =>
+    `<label>${title}<input name="${key}" value="${escapeText(browser?.[key] ?? fallback)}" placeholder="${escapeText(placeholder)}" autocomplete="off"></label>`;
+  modal(`<h2>${escapeText(name)} · Checks</h2>
+    <small>${escapeText(branch)} · ${escapeText(head.slice(0, 8))} · ${escapeText(policy.image)}</small>
+    <p>Try these settings in offline Docker containers. Only committed files are included. No agent or API calls.</p>
+    <form id="saveChecks">
+    <input type="hidden" name="id" value="${escapeText(id)}">
+    <input type="hidden" name="updated" value="${updated}">
+    <input type="hidden" name="head" value="${escapeText(head)}">
+    <fieldset>
+      <div id="commands">${policy.tests.length ? policy.tests.map(command).join("") : command()}</div>
+      <button id="addCommand" type="button" class="link" ${policy.tests.length >= 8 ? "hidden" : ""}>+ Add command</button>
+      <details><summary>Browser verification <span id="probeLabel"></span></summary>
+      ${input("server", "Start command", "python3 -m http.server 8000")}
+      <div class="fields">${input("port", "Port", "8000") + input("path", "Page path", "", "/")}</div>
+      ${input("click", "Click selector (optional)", "button") + input("expect", "Visible text", "Leave empty to skip browser checks")}
+      <label class="consent"><input name="visual" type="checkbox" ${policy.visual ? "checked" : ""}>Check desktop and phone sizes</label>
+      </details>
+      <div class="line"><button value="try" class="primary">Run checks</button><button value="save">Save checks</button></div>
+    </fieldset>
+    <small>Running uses your draft. Saving applies it to future tasks.</small>
+    <div role="status"></div>
+    </form>`);
+  const editor = $("#saveChecks");
+  const add = $("#addCommand");
+  add.onclick = () => {
+    $("#commands").insertAdjacentHTML("beforeend", command());
+    $("#commands label:last-child textarea").focus();
+    add.hidden = $("#commands").children.length >= 8;
+  };
+  const updateProbe = () => {
+    const value = editor.elements.namedItem("expect").value.trim();
+    $("#probeLabel").textContent = value ? `· Find “${value}”` : "· Optional";
+  };
+  updateProbe();
+  editor.oninput = () => {
+    updateProbe();
+    editor.querySelector("[role=status]").replaceChildren();
+    editor.querySelector("[role=alert]")?.remove();
+  };
+}
+function checkResult({ check, verdict, detail }) {
+  const hint =
+    verdict === "unverified"
+      ? "No tests were detected. Check the command and file paths."
+      : detail.startsWith("exit 127\n")
+        ? "Check that the command is installed in the offline runner."
+        : "";
+  return `<details ${verdict === "passed" ? "" : "open"}><summary>${badge(verdict)} ${escapeText(check)}</summary>${hint ? `<p>${hint}</p>` : ""}${detail ? `<pre>${escapeText(detail)}</pre>` : ""}</details>`;
+}
+async function runChecks(editor, fields) {
+  const controls = editor.querySelector("fieldset");
+  const status = editor.querySelector("[role=status]");
+  const dialog = editor.closest("dialog");
+  const abort = new AbortController();
+  const cancel = () => abort.abort();
+  dialog.addEventListener("close", cancel, { once: true });
+  controls.disabled = true;
+  status.innerHTML =
+    '<div class="line">Checking the committed files… <button type="button">Stop</button></div>';
+  status.querySelector("button").onclick = cancel;
+  status.scrollIntoView({ block: "nearest" });
+  try {
+    const { checks, passed, head } = await api("tryChecks", fields, abort.signal);
+    status.innerHTML = `<h3>${passed} of ${checks.length} passed · ${escapeText(head.slice(0, 8))}</h3>${checks.map(checkResult).join("")}`;
+  } catch (err) {
+    status.textContent = abort.signal.aborted
+      ? "Checks stopped. Your draft is unchanged."
+      : err.message;
+  } finally {
+    controls.disabled = false;
+    dialog.removeEventListener("close", cancel);
+    if (dialog.open && editor.isConnected) status.scrollIntoView({ block: "nearest" });
+  }
+}
 async function click(b) {
   const { action: a, id } = b.dataset;
   if (a === "chooseFolder") {
@@ -373,6 +455,7 @@ async function click(b) {
     window.scrollTo(0, 0);
     return;
   }
+  if (a === "checks") return checkEditor(await api("readChecks", id));
   if (a === "context") {
     const p = data.projects.find((x) => x.id === id);
     const notes = data.memories.filter((n) => n.scope === id);
@@ -500,6 +583,13 @@ document.addEventListener("submit", async (e) => {
   }
   try {
     const fields = Object.fromEntries(form);
+    if (formId === "saveChecks") {
+      if (e.target.querySelector("fieldset").disabled) return;
+      fields.tests = form.getAll("tests");
+      fields.visual = form.has("visual");
+      e.target.querySelector("[role=alert]")?.remove();
+      if (e.submitter?.value !== "save") return runChecks(e.target, fields);
+    }
     if (["project", "clone"].includes(formId)) {
       const submit = e.submitter;
       if (submit) submit.disabled = true;
@@ -510,7 +600,7 @@ document.addEventListener("submit", async (e) => {
           `<label>${title}<input name="${k}" value="${escapeText(d[k])}"></label>`;
         return modal(`<h2>${escapeText(d.name)}</h2><p>${escapeText(d.framework)} · ${escapeText(d.branch)} · ${escapeText(d.head.slice(0, 8))}</p><small>${escapeText(d.layout.join(" · "))}</small>
         <form id="enroll">${["head", "branch", "name", "path"].map((k) => `<input type="hidden" name="${k}" value="${escapeText(d[k])}">`).join("")}
-        <p>Review the commands before saving. They run only in isolated task containers.</p>
+        <p>Review the commands before saving. After adding the project, choose Checks to try them in Docker.</p>
         ${d.dependencies ? "<p>Dependencies and toolchains must be available in the offline runner. Nothing will be installed automatically.</p>" : ""}
         ${input("tests", "Test command")}
         <details ${d.server ? "open" : ""}><summary>Browser verification</summary>

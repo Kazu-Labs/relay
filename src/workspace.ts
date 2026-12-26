@@ -110,7 +110,7 @@ function content(root: string, path: string) {
     throw Error("Skipped binary or sensitive content");
   return s;
 }
-export function snapshot(t: Task) {
+export function snapshot(t: Pick<Task, "dir">) {
   const paths = git(t.dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
     .filter(Boolean);
@@ -130,7 +130,11 @@ export function snapshot(t: Task) {
 export const resultSchema = z.strictObject({ summary: z.string(), question: z.string() });
 export type Result = z.infer<typeof resultSchema>;
 type Replacement = { path: string; before: string; after: string };
-export function apply(t: Task, files: Record<string, string>, edits: Replacement[]) {
+export function apply(
+  t: Pick<Task, "dir" | "write" | "files">,
+  files: Record<string, string>,
+  edits: Replacement[],
+) {
   if (edits.length && (!t.write || edits.length > 30)) throw Error("Write policy rejected edits");
   const changed = new Map<string, string>();
   for (const { path, before, after } of edits) {
@@ -240,7 +244,7 @@ export class Stage {
   readonly files: Record<string, string>;
   readonly dir: string;
   readonly assets = new Map<string, Buffer>();
-  constructor(readonly task: Task) {
+  constructor(readonly task: Pick<Task, "dir" | "write" | "files">) {
     this.files = snapshot(task);
     let bytes = 0;
     for (const path of git(task.dir, "ls-files", "-z", "--cached").split("\0")) {

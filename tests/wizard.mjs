@@ -190,6 +190,33 @@ try {
     await button("Save GitHub preferences");
     await page.locator("dialog").waitFor({ state: "hidden" });
     assert.equal(clean.meta("github:website").publish, false);
+    await button("Checks");
+    const editor = page.locator("#saveChecks");
+    await editor.waitFor();
+    assert.equal(await editor.locator("textarea").inputValue(), "node --test");
+    await shot("checks");
+    await editor.locator("textarea").fill("grep Hello index.html");
+    await button("+ Add command");
+    await editor.locator("textarea").last().fill("exit 1");
+    await editor.locator("summary").first().click();
+    assert.equal(await editor.locator("[name=expect]").inputValue(), "Hello");
+    await editor.locator("[name=visual]").uncheck();
+    await editor.locator("summary").first().click();
+    if (process.env.RELAY_DOCKER_TEST === "1") {
+      await button("Run checks");
+      await editor.getByText(/2 of 3 passed/).waitFor({ timeout: 160000 });
+      await editor.getByText("exit 1", { exact: true }).filter({ visible: true }).first().waitFor();
+      await shot("check-results");
+      assert.deepEqual(clean.get("project", "website").execution.tests, ["node --test"]);
+    }
+    await editor.locator("textarea").last().fill("node --test");
+    await button("Save checks");
+    await page.locator("dialog").waitFor({ state: "hidden" });
+    const saved = clean.get("project", "website").execution;
+    assert.deepEqual(saved.tests, ["grep Hello index.html", "node --test"]);
+    assert.equal(saved.browser.expect, "Hello");
+    assert.equal(saved.visual, false);
+    assert.equal(clean.all("task").length, 0);
     await button("Memory");
     await page.fill("#newNote [name=text]", "First preference");
     await button("Save privately");

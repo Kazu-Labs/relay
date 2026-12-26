@@ -2,6 +2,12 @@
 
 Relay 0.2 connects the official local Codex App Server and Claude Code CLI to a disposable Linux shell. The agent chooses commands and receives their output until the turn ends. This supports reading code, applying changes with scripts, running tests, and debugging failures. The Mac runs the provider clients and keeps their login sessions. There is no fallback to an unsandboxed host shell.
 
+## Try a project locally
+
+Open **Projects → Checks** on the Mac. Review the local branch and commit and use **Run checks** to exercise up to eight commands and an optional Chromium assertion. This runs your draft once without a provider login or API key. Only run commands and repositories you trust. Each step runs on a separate filtered copy, so combine dependent build and test steps in the same command. Set a start command that serves the app over loopback, a port from 1024 to 65535, a path starting with `/`, and text Chromium should find. Optionally enter a selector to click first. Clear the expected text to skip the browser step.
+
+The runner must already contain the necessary tools. Checks run offline for up to the project time limit or ten minutes, whichever comes first. Stop or close the dialog to cancel. Results belong to this draft only. Saving is a separate action and does not change write access. Future tasks repeat verification on their own revisions.
+
 ## Build and check
 
 Install Docker Desktop on macOS or Docker Engine on Linux. Select a trusted local Docker context backed by a Unix socket. The Mac's login environment and launchd PATH must include the Docker CLI. From this repository:

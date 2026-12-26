@@ -587,3 +587,26 @@ dialog #projectInfo, dialog #binding, dialog #enroll, dialog #editNote {
 
 
 #content .row:has([data-action="context"]) { flex-wrap:wrap; }
+
+dialog #saveChecks { text-align: left; }
+#saveChecks fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+#saveChecks textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid #cedad2;
+  border-radius: 8px;
+  resize: vertical;
+  font: 14px/1.4 ui-monospace, monospace;
+}
+#commands label + label { margin-top: 12px; }
+#saveChecks details { border-top: 1px solid #e3ebe4; margin-top: 10px; }
+#saveChecks summary { cursor: pointer; padding: 12px 0; font-weight: 600; overflow-wrap: anywhere; }
+#saveChecks .passed { background: #e1f4ea; color: #134937; }
+#saveChecks .failed, #saveChecks .unverified { background: #ffedd0; color: #794b1a; }
+#saveChecks [role="status"]:not(:empty) { margin-top: 16px; }
+#saveChecks [role="alert"] { color: #8a3917; }
+dialog:has(#saveChecks) > form[method=dialog] { float: right; margin-left: 10px; }
+dialog:has(#saveChecks) h2 { overflow-wrap: anywhere; }
+#probeLabel { color: var(--dim); font-weight: 400; }

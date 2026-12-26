@@ -27,5 +27,5 @@ jobs:
           pnpm release:source
           pnpm test:runtime
           pnpm runner
-          CHROME_BIN="$(command -v google-chrome)" pnpm test:ui
+          RELAY_DOCKER_TEST=1 CHROME_BIN="$(command -v google-chrome)" pnpm test:ui
           pnpm test:docker

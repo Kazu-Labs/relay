@@ -22,7 +22,13 @@ Send **home** in the paired DM. Choose **New chat**, pick your signed-in agent a
 
 If you already have a Socket Mode app, keep your pairing. Stop the old listener and open the updated app before sending **home**. To enable the native tab, open [your Slack app](https://api.slack.com/apps), enable **App Home → Home Tab** and add **app_home_opened** under **Event Subscriptions → Subscribe to bot events**. Keep **message.im** and **Interactivity** enabled. Save and reopen Home.
 
-For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and select **Review setup**. You can also use **From public GitHub** to clone a trusted repository. Review the suggested commands. For a browser test, enter visible text you expect and optionally a CSS selector to click. Leave the text empty to skip the browser test. Click **Add read-only**. Prepare the Docker runner before starting project work. In Slack, choose **New task** beside the project and ask for a read-only review. Use **Allow proposals** on the Mac if you want changes. Relay will ask for approval in Slack.
+For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and select **Review setup**. You can also use **From public GitHub** to clone a trusted repository. Review the suggested commands. For a browser test, enter visible text you expect and optionally a CSS selector to click. Leave the text empty to skip the browser test. Click **Add read-only**. Prepare the Docker runner before starting project work.
+
+Choose **Checks** beside a project. Confirm the branch and commit, then click **Run checks**. Each command gets its own offline copy. Uncommitted edits and local dependencies stay on your Mac. Expand a result for details. For a site, open **Browser verification**, enter its start command, port and expected text, then run again. If you see a missing dependency, check what is installed in your runner. If you see *unverified*, confirm that your command found tests. The Playground starts with a deliberately broken button, so its checks should fail before the first fix.
+
+**Stop** or close the window to cancel a run. Use **Save checks** to keep your changes for future tasks after open work is finished or canceled. Running a draft uses no subscription allowance, sends nothing to Slack and never approves a change.
+
+In Slack, choose **New task** beside the project and ask for a read-only review. Use **Allow proposals** on the Mac if you want changes. Relay will ask for approval in Slack.
 
 ## Make a project easy to find
 
