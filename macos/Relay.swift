@@ -1,5 +1,8 @@
 import AppKit
 import ServiceManagement
+#if RELAY_SPARKLE
+import Sparkle
+#endif
 
 struct Installation: Decodable {
     let node: String
@@ -18,6 +21,12 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
     private var connection = "Starting"
     private var quitting = false
     private var stopping = false
+    private var restartAttempts = 0
+    private var restartTimer: Timer?
+    private var started = Date.distantPast
+    #if RELAY_SPARKLE
+    private var updater: SPUStandardUpdaterController?
+    #endif
     private let defaults = UserDefaults.standard
 
     static func main() {
@@ -46,6 +55,9 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if RELAY_SPARKLE
+        updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        #endif
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         refresh()
         if defaults.bool(forKey: "resumeOnOpen"),
@@ -74,6 +86,17 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
         _ = add("Mac dashboard and setup…", #selector(macDashboard))
         _ = add("Cloud dashboard and setup…", #selector(cloudDashboard))
         menu.addItem(.separator())
+        #if RELAY_SPARKLE
+        _ = add("Check for Updates…", #selector(updateApp))
+        let automatic = add("Check automatically", #selector(toggleUpdates))
+        automatic.state = updater?.updater.automaticallyChecksForUpdates == true ? .on : .off
+        let install = add("Install updates automatically", #selector(toggleInstall))
+        install.state = updater?.updater.automaticallyDownloadsUpdates == true ? .on : .off
+        menu.addItem(.separator())
+        #endif
+        if restartTimer != nil {
+            _ = add("Restart pending · Cancel", #selector(cancelRestart))
+        }
         _ = add("Start on this Mac · Keep awake", #selector(awake), enabled: child == nil)
         _ = add("Start cloud-assisted worker", #selector(cloud), enabled: child == nil)
         _ = add("Stop local process", #selector(stop), enabled: child != nil && !stopping)
@@ -81,6 +104,8 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
             let login = add("Open Relay at login", #selector(toggleLogin))
             login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         }
+        let restart = add("Recover after a listener crash", #selector(toggleRecovery))
+        restart.state = defaults.bool(forKey: "recoverListener") ? .on : .off
         let resume = add("Resume last mode on open", #selector(toggleResume))
         resume.state = defaults.bool(forKey: "resumeOnOpen") ? .on : .off
         menu.addItem(.separator())
@@ -129,7 +154,37 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
         } catch { alert("Could not launch the local dashboard. Check the installation.") }
     }
 
+    #if RELAY_SPARKLE
+    @objc private func updateApp() { updater?.checkForUpdates(nil) }
+    @objc private func toggleUpdates() {
+        guard let u = updater?.updater else { return }
+        u.automaticallyChecksForUpdates.toggle()
+        if !u.automaticallyChecksForUpdates { u.automaticallyDownloadsUpdates = false }
+        refresh()
+    }
+    @objc private func toggleInstall() {
+        guard let u = updater?.updater else { return }
+        u.automaticallyDownloadsUpdates.toggle()
+        if u.automaticallyDownloadsUpdates { u.automaticallyChecksForUpdates = true }
+        refresh()
+    }
+    #endif
+    @objc private func cancelRestart() {
+        restartTimer?.invalidate()
+        restartTimer = nil
+        refresh()
+    }
+    @objc private func toggleRecovery() {
+        defaults.set(!defaults.bool(forKey: "recoverListener"), forKey: "recoverListener")
+        cancelRestart()
+    }
+    @objc private func retryStart(_ timer: Timer) {
+        guard !quitting, let mode = timer.userInfo as? String else { return }
+        restartTimer = nil
+        start(mode)
+    }
     private func start(_ mode: String) {
+        cancelRestart()
         guard child == nil else { return }
         guard let config = installation else { alert("Rebuild the Relay app from the checkout."); return }
         let root = home(mode == "cloud")
@@ -141,6 +196,7 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
         connection = "Starting"
         do {
             try runner.run()
+            started = Date()
             child = runner
             activeMode = mode
             defaults.set(mode, forKey: "lastMode")
@@ -162,16 +218,25 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
                let at = info["at"] as? Double, let state = info["state"] as? String {
                 next = Date().timeIntervalSince1970 - at / 1000 > 15 ? "No heartbeat" : state.capitalized
             }
+            if next == "Connected" && Date().timeIntervalSince(started) > 300 { restartAttempts = 0 }
             if connection != next { connection = next; refresh() }
             return
         }
         timer.invalidate()
+        let last = activeMode
         let failed = !stopping && runner.terminationStatus != 0
         child = nil
         activeMode = nil
         stopping = false
         refresh()
         if quitting { NSApp.reply(toApplicationShouldTerminate: true) }
+        else if failed, let mode = last, defaults.bool(forKey: "recoverListener"),
+                connection != "Locked", connection != "Starting", restartAttempts < 3 {
+            let delay = [5.0, 20.0, 60.0][restartAttempts]
+            restartAttempts += 1
+            restartTimer = Timer.scheduledTimer(timeInterval: delay, target: self, selector: #selector(retryStart(_:)), userInfo: mode, repeats: false)
+            refresh()
+        }
         else if failed { alert("The local process stopped. Open Setup and check the listener and subscription logins.") }
     }
 

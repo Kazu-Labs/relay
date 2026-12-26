@@ -566,3 +566,24 @@ dialog #accessNote {
 aside {
   overflow: auto;
 }
+
+dialog #projectInfo, dialog #binding, dialog #enroll, dialog #editNote {
+  text-align: left;
+  display: grid;
+  gap: 14px;
+}
+#editNote textarea {
+  font: inherit;
+  width: 100%;
+  min-height: 8em;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #bdd1c7;
+}
+.comparison { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)) }
+.comparison figure {margin:0}
+.comparison img {width:100%; border-radius:10px; border:1px solid #e3ebe4}
+.comparison figcaption {font-size:13px; margin:6px 0}
+
+
+#content .row:has([data-action="context"]) { flex-wrap:wrap; }

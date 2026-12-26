@@ -107,7 +107,11 @@ export function authenticate(agent: Agent, value: unknown) {
 }
 type Health = { at: number; state: string; quota?: string; reset?: number };
 export function health(db: Store, a: Agent, state: string, quota?: string, reset?: number) {
-  db.put("meta", `health-${a}-${mode(a)}`, { at: Date.now(), state, quota, reset });
+  const id = `health-${a}-${mode(a)}`;
+  const prev = db.meta<Health>(id);
+  if (prev?.state === "capacity" && /limit reached/i.test(state) && Date.now() - prev.at < 30000)
+    return;
+  db.put("meta", id, { at: Date.now(), state, quota, reset });
 }
 export function day(at: number) {
   return new Intl.DateTimeFormat("sv-SE", {

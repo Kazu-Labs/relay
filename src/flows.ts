@@ -81,6 +81,10 @@ export function rankAgents(db: Store, preferred: Agent | undefined, text: string
       ).length;
       const verified =
         h && /^(login verified|connected)$/.test(h.state) && Date.now() - h.at < 3600000;
+      const low =
+        verified &&
+        !!h.quota &&
+        /(?:^|\D)(?:[0-9]|10)% left|(?:^|\D)(?:9\d|100)% used/.test(h.quota);
       const fit = /review|audit|test|debug/i.test(text)
         ? "codex"
         : /implement|write|build|design/i.test(text)
@@ -88,7 +92,7 @@ export function rankAgents(db: Store, preferred: Agent | undefined, text: string
           : preferred;
       return {
         agent,
-        score: (fit === agent ? 2 : 0) + (preferred === agent ? 1 : 0) - busy * 2,
+        score: (fit === agent ? 2 : 0) + (preferred === agent ? 1 : 0) - busy * 2 - (low ? 4 : 0),
         limited: !!h && /capacity|limit reached/i.test(h.state),
         ready: verified && mode(agent) === "subscription",
         detail: `${agent} · ${mode(agent)} · ${h?.state || "unchecked"} · ${h?.quota || "quota unknown"} · ${busy} active or queued`,
@@ -101,7 +105,7 @@ export function recommendation(db: Store, p: Project, text: string) {
   const best = ranking.find((x) => x.ready);
   return [
     best
-      ? `Suggested subscription · ${best.agent} · based on task, project default and load. Authentication checked again at dispatch.`
+      ? `Suggested subscription · ${best.agent} · based on task, project default, load and observed capacity. Authentication checked again at dispatch.`
       : "No recently verified subscription. Run relay doctor.",
     ...ranking.map((x) => x.detail),
     "No dispatch or API fallback.",

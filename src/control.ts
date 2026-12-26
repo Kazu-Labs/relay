@@ -1,15 +1,24 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
+import { clonePublic, discover, enroll } from "./discovery.js";
+import { bindGitHub } from "./github.js";
 import { briefing, forget, search, transcript } from "./history.js";
 import { metrics, privacy } from "./intelligence.js";
-import { listMemory, removeMemory } from "./memory.js";
+import { editNote, listMemory, removeMemory } from "./memory.js";
 import { cloudTransport, initMode, modes } from "./modes.js";
 import {
   buildRunner,
@@ -27,6 +36,7 @@ import {
 import { halt, permissions, unlock } from "./safety.js";
 import { imageId, runnerImage } from "./sandbox.js";
 import { doctor } from "./service.js";
+import { type Binding, releaseFor } from "./shipping.js";
 import { move } from "./state.js";
 import { errorText, key, redact, type Store, uid } from "./store.js";
 import { register } from "./workspace.js";
@@ -68,6 +78,9 @@ export function snapshot(db: Store, demo = false) {
       at: t.updated,
       label: redact(t.brief.at(-1) ?? "").slice(0, 160),
       detail: t.question || t.report,
+      release: releaseFor(db, t.id),
+      visuals: t.evidence.some((e) => e.artifact),
+      revision: t.revision,
       checks: t.evidence.map((e) => `${e.verdict} · ${e.check}`),
       reviewer: t.reviewer,
       reviewOf: t.reviewOf?.id,
@@ -111,14 +124,20 @@ export function snapshot(db: Store, demo = false) {
     revoked: !!db.meta("revoked"),
     tasks,
     providers,
-    projects: db.all("project").map(({ id, name, writes, paused, branch, agent }) => ({
-      id,
-      name,
-      writes,
-      paused,
-      branch,
-      agent,
-    })),
+    projects: db
+      .all("project")
+      .map(({ id, name, writes, paused, branch, agent, goal: pGoal, aliases, updated }) => ({
+        id,
+        name,
+        goal: pGoal,
+        aliases,
+        updated,
+        github: db.meta<Binding>(`github:${id}`),
+        writes,
+        paused,
+        branch,
+        agent,
+      })),
     memories: listMemory(db),
     schedules: db.all("schedule").reverse(),
     checkpoints: db.all("checkpoint").reverse().slice(0, 30),
@@ -155,6 +174,8 @@ export function revoke(db: Store) {
   db.log("revoked", "system");
 }
 const fields = z.enum([
+  "RELAY_GITHUB_TOKEN",
+  "RELAY_SLACK_SCREENSHOTS",
   "RELAY_QUIET_FROM",
   "RELAY_QUIET_UNTIL",
   "RELAY_MORNING",
@@ -291,6 +312,12 @@ async function operation(
   signal: AbortSignal,
 ) {
   if (action === "status") return snapshot(db, demo);
+  if (action === "editNote") {
+    const v = z
+      .object({ id: z.string(), text: z.string(), revision: z.coerce.number() })
+      .parse(input);
+    return db.tx(() => editNote(db, v.id, v.revision, v.text));
+  }
   if (action === "eraseNote")
     return db.tx(() => removeMemory(db, z.string().parse(input)))
       ? "Note removed. Earlier copies may persist."
@@ -466,6 +493,86 @@ async function operation(
         return true;
     }
   }
+  if (action === "projectInfo") {
+    const v = z
+      .object({
+        id: z.string(),
+        updated: z.coerce.number(),
+        goal: z.string().trim().max(300),
+        aliases: z.string().max(200),
+      })
+      .parse(input);
+    const aliases = v.aliases
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (
+      redact(v.goal + v.aliases) !== v.goal + v.aliases ||
+      aliases.some((a) => !/^[-\w ]{2,48}$/.test(a))
+    )
+      throw Error("Use plain aliases of 2–48 characters and remove secrets.");
+    return db.tx(() => {
+      const project = db.get("project", v.id);
+      if (!project || project.updated !== v.updated || db.meta("halt"))
+        throw Error("Project changed or locked. Reopen it.");
+      if (
+        db
+          .all("task")
+          .some(
+            (t) =>
+              t.project === v.id && ["approval", "queued", "running", "stopping"].includes(t.state),
+          )
+      )
+        throw Error("Pause pending work before changing project instructions.");
+      db.put("project", v.id, {
+        ...project,
+        goal: v.goal,
+        aliases,
+        updated: Math.max(Date.now(), project.updated + 1),
+      });
+      db.log("project-settings", v.id);
+      return "Project context saved.";
+    });
+  }
+  if (action === "binding") {
+    const x = z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        publish: z.literal("on").optional(),
+        environment: z.string().optional(),
+        host: z.string().optional(),
+      })
+      .parse(input);
+    db.tx(() =>
+      bindGitHub(db, x.id, x.name, !!x.publish, x.environment || undefined, x.host || undefined),
+    );
+    return "GitHub preferences saved. Each write still needs separate confirmation.";
+  }
+  if (action === "discover") return discover(input);
+  if (action === "enroll") return enroll(db, input);
+  if (action === "clone") return clonePublic(db, input, signal);
+  if (action === "visuals") {
+    const v = z.object({ id: z.string(), revision: z.number() }).parse(input);
+    const t = db.get("task", v.id);
+    if (!t || t.revision !== v.revision || !["accepted", "review"].includes(t.state))
+      throw Error("Reopen the current report.");
+    const root = join(db.root, "evidence", t.id, `r${t.revision}`);
+    const image = (path?: string) => {
+      if (
+        !path?.startsWith(`${root}/`) ||
+        !/^([a-f0-9-]+\.png|before\/[a-f0-9-]+\.png)$/.test(path.slice(root.length + 1)) ||
+        realpathSync(path) !== path ||
+        statSync(path).size > 10000000
+      )
+        return;
+      return readFileSync(path).toString("base64");
+    };
+    return t.evidence
+      .filter((x) => x.artifact)
+      .slice(0, 2)
+      .map((x) => ({ label: x.check, before: image(x.before), after: image(x.artifact) }));
+  }
   if (action === "chooseFolder") return chooseFolder(signal);
   if (action === "project") {
     const { name, path } = z
@@ -528,7 +635,7 @@ export async function dashboard(db: Store, demo = false, open = false) {
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "content-security-policy":
-          "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+          "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
       });
       res.end(body);
     };

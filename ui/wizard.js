@@ -144,16 +144,14 @@ export function guide(api, initial, esc, exit) {
   }
   function sandbox() {
     if (!info.paired || !connected()) return slack();
-    if (!verified(0) || !verified(1))
+    const single = !verified(0) || !verified(1);
+    if (single && checks.runner && checks.git)
       return (
-        title(
-          "Your Slack DM is ready",
-          "Choose New chat in Relay’s Slack Home or send home in Messages. You can add the other agent later.",
-        ) +
+        title("Your Slack DM is ready", "Chat now or add your first project from the dashboard.") +
         note(
-          "Two-agent tasks require both subscriptions. Finish now to use chat or return to Subscriptions to check logins.",
+          "Both subscriptions are needed for the practice pair. One is enough for your own projects.",
         ) +
-        footer(button("Check subscriptions", "verify") + next("Finish with chat", "finish"))
+        footer(button("Check subscriptions", "verify") + next("Finish setup", "finish"))
       );
     if (info.practice && checks.runner && checks.git)
       return (
@@ -172,11 +170,15 @@ export function guide(api, initial, esc, exit) {
     return (
       title(
         "Try a coding task",
-        "Your DM is paired. You can start chatting now, or prepare a practice repository for a two-agent review.",
+        single
+          ? "Chat now or prepare your Mac for project work."
+          : "Your DM is paired. You can start chatting now, or prepare a practice repository for a two-agent review.",
       ) +
       `<div class="w-list">${row("tools", "Git", "Apple Command Line Tools", checks.git ? ready() : button("Install Git", "git"))}${row("tools", "Docker Desktop", "Runs tests in isolated containers", checks.online ? ready() : checks.docker ? button("Open Docker", "docker") : link("Get Docker", "https://docs.docker.com/desktop/setup/install/mac-install/"))}${row("task", "Test runner", "Node tests and a Chromium browser", checks.runner ? ready() : checks.online ? button("Build runner", "build") : "")}</div>` +
       note(
-        "Playground is a new Git project with a broken button. Edits require your approval. Building the runner downloads Docker layers and may take several minutes.",
+        single
+          ? "You can add a trusted repository after setup. Building the runner downloads Docker layers."
+          : "Playground is a new Git project with a broken button. Edits require your approval. Building the runner downloads Docker layers and may take several minutes.",
       ) +
       footer(
         button("Finish with chat", "finish", "w-text") +

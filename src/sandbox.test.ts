@@ -70,6 +70,7 @@ docker(
     const p = register("Pine", src);
     p.execution = execution.parse({
       tests: ["node --test"],
+      visual: true,
       browser: { server: "node server.cjs", port: 3000, click: "button", expect: "Done" },
     });
     p.writes = true;
@@ -106,6 +107,14 @@ docker(
     expect(browser?.verdict, browser?.detail).toBe("passed");
     expect(existsSync(browser!.artifact!)).toBe(true);
     expect(readFileSync(browser!.artifact!).length).toBeGreaterThan(1000);
+    const shots = t.evidence.filter((e) => e.check.startsWith("Chromium"));
+    expect(shots).toHaveLength(2);
+    expect(shots[1].check).toContain("390×844");
+    for (const shot of shots) {
+      expect(shot.verdict, shot.detail).toBe("passed");
+      expect(existsSync(shot.before!)).toBe(true);
+      expect(shot.before).not.toBe(shot.artifact);
+    }
     if (process.env.RELAY_VISUAL_REVIEW === "1") {
       expect(existsSync(browser!.before!)).toBe(true);
       expect(readFileSync(browser!.video!).subarray(4, 8).toString()).toBe("ftyp");
@@ -115,7 +124,7 @@ docker(
     db.db.close();
     vi.unstubAllEnvs();
   },
-  240000,
+  420000,
 );
 
 docker(

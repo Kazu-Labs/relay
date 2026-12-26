@@ -1,6 +1,7 @@
 import { Capacity, day, mode, Unavailable, usage } from "./auth.js";
 import { completionRequest, type Part, propose, readOnly } from "./chief.js";
 import { chatHelp, routeChat } from "./conversations.js";
+import { desk } from "./desk.js";
 import { externalControl } from "./extensions.js";
 import { collaborate, flowControl, make, reviewed } from "./flows.js";
 import { briefing, historyControl } from "./history.js";
@@ -380,7 +381,11 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     if (!reviewed(db, t))
       return reply("Wait for a current independent review or cancel and start another task.");
     move(db, t, "accepted");
-    return reply(`Accepted ${t.id}. No merge or deployment.\n${details(t)}`, t);
+    return db.notify(`Accepted ${t.id}. No merge or deployment.\n${details(t)}`, {
+      ref: ref(t),
+      thread: m.thread,
+      releaseTask: t.write && t.files.length ? t.id : undefined,
+    });
   }
   if (/^waive\b/i.test(s) && t.state === "review" && matches.length) {
     const e = t.evidence[Number(s.split(" ").at(-1)) - 1];
@@ -406,6 +411,7 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
   }
   if (t.reviewOf && t.state !== "input")
     return reply(`Use address ${key(t)} to request changes from the original writer.`);
+  t.replyThread = m.thread;
   t.brief.push(s);
   t.revision++;
   t.criteria.push(...part.criteria);
@@ -419,10 +425,10 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
 
 function shareVisuals(db: Store, id: string) {
   const t = db.get("task", id.split(":")[0]);
-  const proof = t?.evidence.find((e) => e.artifact);
+  const proofs = t?.evidence.filter((e) => e.artifact).slice(0, 2);
   if (
     !t ||
-    !proof ||
+    !proofs?.length ||
     t.state !== "review" ||
     key(t) !== id ||
     !db.meta("owner") ||
@@ -430,16 +436,20 @@ function shareVisuals(db: Store, id: string) {
     process.env.RELAY_SLACK_SCREENSHOTS !== "1"
   )
     return db.notify("Use a current, unshared review with local Slack uploads enabled.");
-  for (const [kind, path] of Object.entries({
-    before: proof.before,
-    after: proof.artifact,
-    recording: proof.video,
-  }))
-    if (path)
-      db.notify(`${t.id}-r${t.revision}-${kind}.${kind === "recording" ? "mp4" : "png"}`, {
-        upload: path,
-        ref: ref(t),
-      });
+  for (const [index, proof] of proofs.entries())
+    for (const [kind, path] of Object.entries({
+      before: proof.before,
+      after: proof.artifact,
+      recording: proof.video,
+    }))
+      if (path)
+        db.notify(
+          `${t.id}-r${t.revision}-${index + 1}-${kind}.${kind === "recording" ? "mp4" : "png"}`,
+          {
+            upload: path,
+            ref: ref(t),
+          },
+        );
   db.put("meta", `visuals:${id}`, true);
 }
 // New shortcuts use the exact decision from the clicked message. Never infer consent from text.
@@ -540,6 +550,16 @@ export async function handle(db: Store, m: Message, demo = false) {
     !m.ref &&
     db.tx(() => {
       if (db.meta(`done:${m.id}`) || db.meta("halt")) return true;
+      try {
+        if (desk(db, m)) {
+          db.put("meta", `done:${m.id}`, true);
+          return true;
+        }
+      } catch (e) {
+        db.notify(errorText(e));
+        db.put("meta", `done:${m.id}`, true);
+        return true;
+      }
       if (!m.thread) {
         try {
           if (memoryControl(db, m)) {
@@ -613,7 +633,7 @@ export async function handle(db: Store, m: Message, demo = false) {
           m.text.trim(),
         )
       ) {
-        db.notify(briefing(db));
+        db.notify(briefing(db), { digest: "Briefing" });
         db.put("meta", `done:${m.id}`, true);
         return true;
       }

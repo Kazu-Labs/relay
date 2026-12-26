@@ -78,7 +78,7 @@ export function prune(db: Journal, now = Date.now()) {
     db.put("meta", "prune-next", now + 3600000);
     db.db
       .prepare(
-        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%' OR id LIKE 'form:%') AND json_extract(value,'$.expires')<?",
+        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%' OR id LIKE 'form:%' OR id LIKE 'restore:%') AND json_extract(value,'$.expires')<?",
       )
       .run(now);
     if (!Number.isInteger(days) || days < 1) return;

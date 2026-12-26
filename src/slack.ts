@@ -1,7 +1,7 @@
 import { App, LogLevel, SocketModeReceiver } from "@slack/bolt";
 import { day } from "./auth.js";
 import { briefing } from "./history.js";
-import { bindHome, chatChoices, decisionButtons, homeBlocks } from "./home.js";
+import { bindHome, cards, chatChoices, decisionButtons, homeBlocks } from "./home.js";
 import { current, describe } from "./state.js";
 import { errorText, key, type Owner, type Ref, type Store, ref as tRef } from "./store.js";
 import { voice } from "./voice.js";
@@ -166,7 +166,7 @@ export function digest(db: Store, now: number) {
         .all("task")
         .some((t) => !["accepted", "canceled"].includes(t.state) || day(t.updated) === day(now))
     )
-      db.notify(`${label} briefing\n${briefing(db, now)}`, { routine: true });
+      db.notify(`${label} briefing\n${briefing(db, now)}`, { routine: true, digest: label });
   }
 }
 export async function flush(db: Store, app: App) {
@@ -218,6 +218,8 @@ export async function flush(db: Store, app: App) {
         : []),
     ];
     const blocks = group.flatMap((item) => {
+      const custom = cards(db, item);
+      if (custom) return custom;
       const decision = item.ref && db.get("decision", key(item.ref));
       const live = item.ref && current(db, item.ref);
       const buttons =
@@ -267,7 +269,15 @@ export async function flush(db: Store, app: App) {
           if (ts && item.remote) db.put("meta", `mac-ts:${ts}`, true);
           if (item.ref && ts) {
             db.put("meta", `click:${ts}:${key(item.ref)}`, item.ref);
-            if (group.length === 1) db.put("meta", `ts:${ts}`, item.ref);
+            if (group.length === 1) {
+              db.put("meta", `ts:${ts}`, item.ref);
+              if (
+                item.thread &&
+                current(db, item.ref) &&
+                db.meta<Ref>(`ts:${item.thread}`)?.id === item.ref.id
+              )
+                db.put("meta", `ts:${item.thread}`, item.ref);
+            }
             const d = db.get("decision", key(item.ref));
             if (d) db.put("decision", key(item.ref), { ...d, ts });
           }

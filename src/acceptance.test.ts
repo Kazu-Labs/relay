@@ -96,6 +96,7 @@ it("routes a reply to an older Slack report to the original session", async () =
   await run();
   expect(first().revision).toBe(2);
   expect(first().session).toBe(a.session);
+  expect(db.all("notice").at(-1)?.thread).toBe("1");
   expect(tasks()[1].revision).toBe(1);
 });
 it("asks when two decisions are open", async () => {

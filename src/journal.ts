@@ -47,6 +47,7 @@ export type Task = {
   state: State;
   revision: number;
   epoch: number;
+  replyThread?: string;
   brief: string[];
   criteria: string[];
   write: boolean;
@@ -85,6 +86,15 @@ export type Message = {
   received: number;
 };
 export type Notice = {
+  digest?: string;
+  recap?: string;
+  projectCard?: string;
+  taskDraft?: { project: string; prompt: string; expires: number; epoch?: string };
+  projects?: string[];
+  taskChoices?: string[];
+  restoreCode?: string;
+  confirmCode?: string;
+  releaseTask?: string;
   hub?: number;
   choices?: string[];
   id: string;

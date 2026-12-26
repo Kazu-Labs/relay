@@ -32,6 +32,24 @@ export function removeMemory(db: Journal, id: string) {
   db.log("memory-removed", id);
   return true;
 }
+export function editNote(db: Journal, id: string, revision: number, text: string) {
+  const item = db.get("memory", id);
+  if (
+    !item ||
+    item.revision !== revision ||
+    !text.trim() ||
+    text.length > 600 ||
+    redact(text) !== text ||
+    text.includes("[redacted]")
+  )
+    throw Error("Note changed or contains invalid text. Reopen and try again.");
+  item.text = text.trim();
+  item.revision++;
+  item.destinations = [];
+  db.put("memory", id, item);
+  db.log("memory-edited", id, { revision: item.revision });
+  return "Saved privately. Select sharing again to use the revised note.";
+}
 export function memoryControl(db: Journal, m: Message, cloud = false) {
   if (m.ref || m.thread || !memoryCommand.test(m.text.trim())) return false;
   const s = m.text.trim();
@@ -43,6 +61,8 @@ export function memoryControl(db: Journal, m: Message, cloud = false) {
     return say("Shorten the note and remove credentials.");
   const add = /^remember(?:\s+([\w-]+))?\s*\|\s*([\s\S]+)$/i.exec(s);
   const list = /^(?:memories|memory(?: list)?)(?: ([\w-]+))?$/i.exec(s);
+  const edit = /^memory edit (M-[a-f0-9-]+)\s*\|\s*(.+)$/i.exec(s);
+  if (edit) return say(editNote(db, edit[1], db.get("memory", edit[1])?.revision ?? 0, edit[2]));
   if (add) {
     const scope = add[1]?.toLowerCase() || "global";
     if (scope !== "global" && !db.get("project", scope))

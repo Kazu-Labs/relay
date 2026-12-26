@@ -9,6 +9,7 @@ const exec = promisify(execFile);
 const env = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
 export const runnerImage = "relay-runner:local";
 export const execution = z.strictObject({
+  visual: z.boolean().optional(),
   image: z
     .string()
     .regex(/^[a-z0-9][a-z0-9._:/@-]*$/)
@@ -141,6 +142,7 @@ export async function browserCheck(
   config: NonNullable<Execution["browser"]>,
   signal: AbortSignal,
   dest: string,
+  record = process.env.RELAY_VISUAL_REVIEW === "1",
 ): Promise<Evidence> {
   const app = `relay-web-${uid()}`,
     browser = `relay-browser-${uid()}`;
@@ -170,7 +172,7 @@ export async function browserCheck(
         "50",
         "node",
         "/opt/relay/browser.mjs",
-        JSON.stringify({ ...probe, record: process.env.RELAY_VISUAL_REVIEW === "1" }),
+        JSON.stringify({ ...probe, record }),
       ],
       { env: env(), signal, timeout: 60000, maxBuffer: 12 * 1024 * 1024 },
     );
@@ -188,7 +190,7 @@ export async function browserCheck(
     const artifact = join(dest, `${uid()}.png`);
     writeFileSync(artifact, bytes, { flag: "wx", mode: 0o600 });
     let video: string | undefined;
-    if (frames?.length && process.env.RELAY_VISUAL_REVIEW === "1") {
+    if (frames?.length && record) {
       const out = join(dest, `${uid()}.mp4`);
       const result = spawnSync(
         "ffmpeg",
@@ -246,6 +248,19 @@ export async function browserCheck(
   }
 }
 
+export function viewports(policy: Execution) {
+  if (!policy.browser) return [];
+  const base = policy.browser;
+  if (!policy.visual) return [base];
+  return [
+    base,
+    {
+      ...base,
+      ...(base.width >= 720 ? { width: 390, height: 844 } : { width: 1280, height: 800 }),
+    },
+  ];
+}
+
 export async function independentChecks(
   t: Task,
   policy: Execution,
@@ -264,15 +279,16 @@ export async function independentChecks(
       detail: `exit ${code}\n${output.slice(-1500)}`,
     });
   }
-  if (policy.browser)
+  for (const viewport of viewports(policy))
     results.push(
       await browserCheck(
         image,
         browserImage,
         copy(),
-        policy.browser,
+        viewport,
         signal,
         join(t.dir, "..", "..", "evidence", t.id, `r${t.revision}`),
+        policy.visual || process.env.RELAY_VISUAL_REVIEW === "1",
       ),
     );
   return results;

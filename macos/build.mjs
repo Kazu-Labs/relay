@@ -21,10 +21,40 @@ const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const arch = process.arch === "arm64" ? "arm64" : "x86_64";
 if (release && (!identity?.startsWith("Developer ID Application: ") || !profile))
   throw Error("Set RELAY_APPLE_IDENTITY and RELAY_NOTARY_PROFILE for a signed release");
+const framework = process.env.RELAY_SPARKLE_DIR;
+const feed = process.env.RELAY_UPDATE_FEED;
+const publicKey = process.env.RELAY_UPDATE_PUBLIC_KEY;
+const buildNumber = process.env.RELAY_BUILD_NUMBER || "8";
+if (!/^[1-9]\d{0,8}$/.test(buildNumber)) throw Error("Use a positive numeric build number");
+if (framework || feed || publicKey) {
+  if (
+    !release ||
+    !framework ||
+    !isAbsolute(framework) ||
+    !feed ||
+    !/^https:\/\/[a-zA-Z0-9.-]+\/[a-zA-Z0-9._/-]+\.xml$/.test(feed) ||
+    !publicKey ||
+    !/^[A-Za-z0-9+/]{43}=$/.test(publicKey) ||
+    !process.env.RELAY_BUILD_NUMBER
+  )
+    throw Error(
+      "Updates require a signed build, absolute Sparkle directory, HTTPS appcast, public Ed25519 key and increasing build number.",
+    );
+  const source = resolve(framework, "Sparkle.framework");
+  execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", source]);
+}
 const stage = portable ? mkdtempSync(resolve("dist", "stage-")) : resolve("dist");
 const app = resolve(stage, "Relay.app");
 const contents = `${app}/Contents`;
 for (const dir of ["MacOS", "Resources"]) mkdirSync(`${contents}/${dir}`, { recursive: true });
+if (framework) {
+  const folder = resolve(contents, "Frameworks");
+  mkdirSync(folder);
+  execFileSync("/usr/bin/ditto", [
+    resolve(framework, "Sparkle.framework"),
+    resolve(folder, "Sparkle.framework"),
+  ]);
+}
 const config = portable
   ? {
       node: "../MacOS/node",
@@ -49,7 +79,15 @@ writeFileSync(
 <key>CFBundleIdentifier</key><string>dev.kazu.relay.menu</string>
 <key>CFBundleName</key><string>Relay</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleVersion</key><string>${buildNumber}</string>
+${
+  framework
+    ? `<key>SUFeedURL</key><string>${feed}</string>
+<key>SUPublicEDKey</key><string>${publicKey}</string>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUAutomaticallyUpdate</key><false/>`
+    : ""
+}
 <key>CFBundleShortVersionString</key><string>${version.split("-")[0]}</string>
 <key>LSUIElement</key><true/>
 </dict></plist>`,
@@ -62,6 +100,20 @@ run(
   "-swift-version",
   "5",
   "-O",
+  ...(framework
+    ? [
+        "-D",
+        "RELAY_SPARKLE",
+        "-F",
+        framework,
+        "-framework",
+        "Sparkle",
+        "-Xlinker",
+        "-rpath",
+        "-Xlinker",
+        "@executable_path/../Frameworks",
+      ]
+    : []),
   "macos/Relay.swift",
   "-o",
   `${contents}/MacOS/Relay`,

@@ -143,7 +143,7 @@ function setup() {
     ) +
     box(
       "3. Set optional API access",
-      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
+      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>GitHub and private Slack uploads</summary>${field("RELAY_GITHUB_TOKEN", "Dedicated GitHub token", "", "password")}<label>Allow screenshot and recording uploads<select name="RELAY_SLACK_SCREENSHOTS"><option value="">Keep current setting</option><option value="0">Off</option><option value="1">Allow confirmed uploads</option></select></label><small>Slack needs files:write. Each upload requires your action in Messages. Configure a repository under Projects.</small></details><details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
     ) +
     "</form>" +
     box(
@@ -171,7 +171,7 @@ function memoryPage() {
       data.memories
         .map(
           (m) =>
-            `<div class="memo"><div class="spread"><b>${escapeText(m.scope)}</b><small>${escapeText(m.id)}</small></div><p>${escapeText(m.text)}</p><div class="line">${badge(m.destinations.join(" · ") || "Private")}${act("Manage sharing", "note", m.id)}${act("Delete", "eraseNote", m.id, "danger")}</div></div>`,
+            `<div class="memo"><div class="spread"><b>${escapeText(m.scope)}</b><small>${escapeText(m.id)}</small></div><p>${escapeText(m.text)}</p><div class="line">${badge(m.destinations.join(" · ") || "Private")}${act("Edit", "editNote", m.id)}${act("Manage sharing", "note", m.id)}${act("Delete", "eraseNote", m.id, "danger")}</div></div>`,
         )
         .join("") || "No notes saved.",
     ) +
@@ -294,7 +294,7 @@ function render() {
     Chats: () =>
       `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
-      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Add read-only</button></div>`)}</form>`,
+      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
     Memory: memoryPage,
     Workflows: workflowsPage,
     Activity: () =>
@@ -373,6 +373,52 @@ async function click(b) {
     window.scrollTo(0, 0);
     return;
   }
+  if (a === "context") {
+    const p = data.projects.find((x) => x.id === id);
+    const notes = data.memories.filter((n) => n.scope === id);
+    const open = data.tasks.filter(
+      (t) => t.project === id && !["canceled", "accepted"].includes(t.state),
+    );
+    return modal(
+      `<h2>${escapeText(p.name)}</h2><form id="projectInfo"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="updated" value="${p.updated}"><label>Also known as<input name="aliases" value="${escapeText(p.aliases.join(", "))}" placeholder="website, portfolio"></label><label>Goal shared with project agents<input name="goal" maxlength="300" value="${escapeText(p.goal)}"></label><button class="primary">Save context</button></form><h3>Open work · ${open.length}</h3>${taskRows(open)}<h3>Saved notes · ${notes.length}</h3>${notes.map((n) => `<div class="memo"><small>${escapeText(n.destinations.join(", ") || "Private")}</small><p>${escapeText(n.text)}</p>${act("Edit", "editNote", n.id)}</div>`).join("")}`,
+    );
+  }
+  if (a === "binding") {
+    const p = data.projects.find((x) => x.id === id);
+    const repo = p.github;
+    return modal(`<h2>${escapeText(p.name)} · GitHub</h2><form id="binding"><input type="hidden" name="id" value="${escapeText(p.id)}">
+      <label>Repository<input required name="name" value="${escapeText(repo?.name)}" placeholder="owner/repository"></label>
+      <label class="consent"><input type=checkbox name="publish" ${repo?.publish ? "checked" : ""}>Allow confirmed issues and draft pull requests</label>
+      <details><summary>Optional deployments</summary>
+      <p>Use an environment with a GitHub deployment handler. Every deployment and rollback requires a separate confirmation and can incur charges. Leave empty to disable.</p>
+      <label>Environment<input name="environment" value="${escapeText(repo?.environment)}" placeholder="staging"></label>
+      <label>Trusted preview hostname<input name="host" value="${escapeText(repo?.previewHost)}" placeholder="preview.example.org"></label></details>
+      <button class="primary">Save GitHub preferences</button></form>`);
+  }
+  if (a === "editNote") {
+    const m = data.memories.find((x) => x.id === id);
+    return modal(
+      `<h2>Edit note</h2><form id="editNote"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="revision" value="${m.revision}"><label>${escapeText(m.scope)}<textarea required name="text" maxlength="600">${escapeText(m.text)}</textarea></label><p>Editing resets sharing. Earlier copies may persist.</p><button class="primary">Save privately</button></form>`,
+    );
+  }
+  if (a === "visuals") {
+    const t = data.tasks.find((x) => x.id === id);
+    const shots = await api(a, { id, revision: t.revision });
+    return modal(
+      `<h2>Visual review · r${t.revision}</h2><p>Saved on this Mac</p>${shots
+        .map(
+          (x) =>
+            `<h3>${escapeText(x.label)}</h3><div class="comparison">${["before", "after"]
+              .filter((k) => x[k])
+              .map(
+                (k) =>
+                  `<figure><figcaption>${k === "before" ? "Before" : "After"}</figcaption><img alt="${k}" src="data:image/png;base64,${x[k]}"></figure>`,
+              )
+              .join("")}</div>`,
+        )
+        .join("")}`,
+    );
+  }
   if (a === "note") {
     const m = data.memories.find((x) => x.id === id);
     const names =
@@ -386,7 +432,7 @@ async function click(b) {
   if (a === "detail") {
     const t = data.tasks.find((x) => x.id === id);
     return modal(
-      `${heading(escapeText(t.label), `${escapeText(t.id)} · ${escapeText(t.state)}`)}<pre>${escapeText([t.detail, t.reviewOf ? `Independent review of ${t.reviewOf}` : t.reviewer ? `Reviewed by ${t.reviewer} · ${t.reviewedBy || "pending"}` : "", ...t.checks, t.approval ? `Approve in Slack only after review · approve ${t.approval}` : ""].filter(Boolean).join("\n") || "No evidence yet.")}</pre>`,
+      `${heading(escapeText(t.label), `${escapeText(t.id)} · ${escapeText(t.state)}`)}<pre>${escapeText([t.detail, t.release ? `${t.release.repo} · PR #${t.release.pr} · ${t.release.state}` : "", t.reviewOf ? `Independent review of ${t.reviewOf}` : t.reviewer ? `Reviewed by ${t.reviewer} · ${t.reviewedBy || "pending"}` : "", ...t.checks, t.approval ? `Approve in Slack only after review · approve ${t.approval}` : ""].filter(Boolean).join("\n") || "No evidence yet.")}</pre>${t.visuals ? act("Compare screenshots", "visuals", t.id) : ""}`,
     );
   }
   if (a === "history") {
@@ -425,10 +471,11 @@ document.addEventListener("click", (e) => {
   if (b) click(b).catch((e) => toast(e.message));
 });
 document.addEventListener("submit", async (e) => {
-  if (!e.target.id) return;
+  const formId = e.target.getAttribute("id");
+  if (!formId) return;
   e.preventDefault();
   const form = new FormData(e.target);
-  if (e.target.id === "compose") {
+  if (formId === "compose") {
     if (!form.get("project") || !form.get("brief").trim())
       return toast("Choose a project and enter a task.");
     const writer = data.projects.find((p) => p.id === form.get("project"));
@@ -436,7 +483,7 @@ document.addEventListener("submit", async (e) => {
       `<h2>Review before sending</h2><p>${writer.writes ? "The reviewer will receive the request and filtered project snapshot." : "Enable write proposals for this project first."} Copy this command into your main DM.</p><pre>team ${escapeText(writer.id)} ${escapeText(form.get("pair"))} | ${escapeText(form.get("brief"))}</pre>`,
     );
   }
-  if (e.target.id === "accessNote") {
+  if (formId === "accessNote") {
     try {
       const input = {
         id: form.get("noteId"),
@@ -453,13 +500,46 @@ document.addEventListener("submit", async (e) => {
   }
   try {
     const fields = Object.fromEntries(form);
-    if (e.target.id === "settings") {
+    if (["project", "clone"].includes(formId)) {
+      const submit = e.submitter;
+      if (submit) submit.disabled = true;
+      try {
+        const source = formId === "clone" ? await api("clone", fields.repo.trim()) : fields;
+        const d = await api("discover", source);
+        const input = (k, title) =>
+          `<label>${title}<input name="${k}" value="${escapeText(d[k])}"></label>`;
+        return modal(`<h2>${escapeText(d.name)}</h2><p>${escapeText(d.framework)} · ${escapeText(d.branch)} · ${escapeText(d.head.slice(0, 8))}</p><small>${escapeText(d.layout.join(" · "))}</small>
+        <form id="enroll">${["head", "branch", "name", "path"].map((k) => `<input type="hidden" name="${k}" value="${escapeText(d[k])}">`).join("")}
+        <p>Review the commands before saving. They run only in isolated task containers.</p>
+        ${d.dependencies ? "<p>Dependencies and toolchains must be available in the offline runner. Nothing will be installed automatically.</p>" : ""}
+        ${input("tests", "Test command")}
+        <details ${d.server ? "open" : ""}><summary>Browser verification</summary>
+        ${input("server", "Start command") + input("port", "Port") + field("click", "Optional click selector", "button") + field("expect", "Visible text", "Leave empty to skip browser checks")}
+        <label class="consent"><input name="visual" type="checkbox" checked>Compare desktop and phone, record when FFmpeg is available</label></details>
+        ${d.repo ? `<label class="consent"><input name="github" type="checkbox" value="${escapeText(d.repo)}">Link ${escapeText(d.repo)} for read-only GitHub queries</label>` : ""}
+        <button class="primary">Add read-only</button></form>`);
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    }
+    if (formId === "settings") {
       const { selected, ...values } = fields;
       toast(await api("settings", { selected, values }));
-    } else toast(await api(e.target.id, fields));
+    } else {
+      toast(await api(formId, fields));
+      if (e.target.closest("dialog")) $("dialog").close();
+    }
     await refresh();
   } catch (err) {
-    toast(err.message);
+    if (e.target.closest("dialog")) {
+      let error = e.target.querySelector("[role=alert]");
+      if (!error) {
+        error = document.createElement("p");
+        error.setAttribute("role", "alert");
+        e.target.append(error);
+      }
+      error.textContent = err.message;
+    } else toast(err.message);
   }
 });
 document.addEventListener("input", async (e) => {

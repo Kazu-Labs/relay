@@ -13,7 +13,18 @@ github issue pine | Document keyboard shortcuts
 github draft R-12345678 | Improve focus handling
 ```
 
-Review the title, destination, actual files and local patch. A draft requires an accepted, current writer patch and passing registered checks. Only send `github confirm CODE` for a request you want published. Confirmation expires after five minutes. Relay requires the GitHub branch tip to match the original base. It creates a new tree, commit, branch and draft PR using GitHub’s REST API. It never force pushes, merges or deploys. A new branch or PR can trigger workflows and charges. Partial operations may leave remote objects or branches. Inspect GitHub after any uncertainty. Repeating a consumed confirmation does not retry it.
+Review the title, destination, actual files and local patch. A draft requires an accepted, current writer patch and passing registered checks. Only send `github confirm CODE` for a request you want published. Confirmation expires after five minutes. Relay requires the GitHub branch tip to match the original base. It creates a new tree, commit, branch and draft PR using GitHub’s REST API. Draft creation does not merge or request deployment. A new branch or PR can trigger workflows and charges. Partial operations may leave remote objects or branches. Inspect GitHub after any uncertainty. Repeating a consumed confirmation does not retry it.
+
+### Release a reviewed change
+
+Keep this off unless you own the deployment integration. A GitHub Deployment request is an instruction to a separately configured handler. The handler needs to enforce environment protection, deploy the exact requested SHA and report status back to GitHub. Without a handler, requests may remain pending. A deployment or rollback can change live infrastructure and incur charges.
+
+1. Stop the listener in Setup. Add the dedicated GitHub token under **GitHub and private Slack uploads**, save and restart. For release requests grant the repository permissions above plus Deployments read/write. In **Projects → GitHub**, choose the exact repository and opt in to confirmed writes. Set an environment only if you want deployment controls. The CLI equivalent is `relay project github pine owner/repository --publish --environment staging --preview-host preview.example.org`.
+2. After checks pass, accept the patch in Slack and select **Prepare draft PR**. Verify the files locally and confirm the separate GitHub write. **Home → Releases** keeps recent accepted patches accessible.
+3. Choose **Check status** or send `github release R-ID`. If your CI publishes a successful GitHub deployment for the PR head, **View preview** can open its HTTPS link on your configured hostname. Relay cannot grant authentication or make a public preview private. Use a host with its own access controls. Links with credentials, query strings or fragments are excluded.
+4. Review and merge in GitHub. Check status again. Relay checks the PR head, base branch, merged commit and Git tree. Changes to the tree require a new review.
+5. Select **Review deployment** or send `github deploy R-ID`. Verify the repository, environment, current SHA and proposed SHA. Confirm the one-use request within five minutes. Each request uses GitHub’s default status checks with auto-merge disabled. **Requested** means GitHub received it. Choose **Check status** for the result.
+6. **Review rollback** or `github rollback R-ID` offers the previous SHA if Relay observed a successful deployment before the release and the recorded deployment is still the latest. Confirm separately. This cannot reverse database migrations or other side effects. Inspect uncertain responses in GitHub before proceeding.
 
 ## Voice in the Slack DM
 

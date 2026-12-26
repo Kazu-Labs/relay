@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dashboard, snapshot } from "../dist/control.js";
 import { Store } from "../dist/store.js";
+import { git } from "../dist/workspace.js";
 import { chromium } from "../runner/node_modules/playwright-core/index.mjs";
 
 const db = new Store(mkdtempSync(join(tmpdir(), "relay-first-")));
@@ -152,6 +153,50 @@ try {
     await page.locator("#settings button.primary").click();
     await page.getByText("Saved. Start Relay to apply.").waitFor();
     assert.match(readFileSync(join(clean.root, ".env"), "utf8"), /RELAY_QUIET_FROM=20:15/);
+    const repo = mkdtempSync(join(tmpdir(), "relay-wizard-git-"));
+    git(repo, "init", "-b", "main");
+    writeFileSync(join(repo, "index.html"), "<h1>Hello</h1>");
+    writeFileSync(join(repo, "index.test.js"), "");
+    git(repo, "add", ".");
+    git(
+      repo,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.org",
+      "commit",
+      "-m",
+      "test",
+    );
+    const button = (name) => page.getByRole("button", { name, exact: true }).click();
+    await button("Projects");
+    await page.fill("#project [name=name]", "Website");
+    await page.fill("#project [name=path]", repo);
+    await button("Review setup");
+    await page.getByText(/Static HTML/).waitFor();
+    assert.equal(await page.inputValue("#enroll [name=tests]"), "node --test");
+    assert.equal(clean.all("project").length, 0);
+    await page.fill("#enroll [name=expect]", "Hello");
+    await button("Add read-only");
+    await button("Context");
+    assert.equal(clean.get("project", "website").writes, false);
+    assert.equal(clean.get("project", "website").execution.visual, true);
+    await page.fill("[name=aliases]", "portfolio");
+    await button("Save context");
+    await page.locator("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(clean.get("project", "website").aliases, ["portfolio"]);
+    await button("GitHub");
+    await page.fill("#binding [name=name]", "test/site");
+    await button("Save GitHub preferences");
+    await page.locator("dialog").waitFor({ state: "hidden" });
+    assert.equal(clean.meta("github:website").publish, false);
+    await button("Memory");
+    await page.fill("#newNote [name=text]", "First preference");
+    await button("Save privately");
+    await button("Edit");
+    await page.fill("#editNote textarea", "Second preference");
+    await page.locator("#editNote button").click();
+    await page.getByText("Second preference").waitFor();
     assert.deepEqual(errors, []);
   } finally {
     prefs.server.close();

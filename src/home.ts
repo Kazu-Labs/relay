@@ -2,12 +2,15 @@ import type { App, types } from "@slack/bolt";
 import { mode } from "./auth.js";
 import { routeChat } from "./chat-core.js";
 import { readOnly } from "./chief.js";
-import { make, rankAgents, reviewed, safe } from "./flows.js";
+import { focus, priorities } from "./desk.js";
+import { checksPassed, make, rankAgents, reviewed, safe } from "./flows.js";
+import { type Binding, releaseFor } from "./shipping.js";
 import { describe, details } from "./state.js";
 import {
   type Agent,
   errorText,
   key,
+  type Notice,
   type Owner,
   redact,
   ref,
@@ -83,9 +86,21 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
   );
   const active = tasks.filter((t) => !needs.includes(t));
   const chats = db.all("conversation").sort((a, b) => b.updated - a.updated);
+  const releases = db
+    .all("task")
+    .filter(
+      (t) =>
+        t.state === "accepted" &&
+        t.write &&
+        t.files.length &&
+        db.meta<Binding>(`github:${t.project}`)?.publish,
+    )
+    .sort((a, b) => b.updated - a.updated);
   const pages = Math.max(
     1,
-    Math.ceil(Math.max(needs.length, active.length, projects.length, chats.length) / 5),
+    Math.ceil(
+      Math.max(needs.length, active.length, projects.length, chats.length, releases.length) / 5,
+    ),
   );
   const index = Math.max(0, Math.min(page, pages - 1));
   const slice = <T>(list: T[]) => list.slice(index * 5, index * 5 + 5);
@@ -145,6 +160,15 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
         p.paused ? undefined : button("task", "New task", `project:${p.id}`),
       ),
     );
+  const accepted = slice(releases);
+  if (accepted.length) blocks.push(header("Releases"));
+  for (const t of accepted)
+    blocks.push(
+      row(
+        `${t.project} · ${releaseFor(db, t.id)?.state ?? "Accepted"}\n${short(t.brief[0])}`,
+        button("release", "View in DM", t.id),
+      ),
+    );
   if (!projects.length)
     blocks.push(
       row("Add a Git folder in Relay → Projects on your Mac. Chat works without a project."),
@@ -189,7 +213,13 @@ function select(
     },
   };
 }
-function field(id: string, label: string, max: number, optional = false): types.InputBlock {
+function field(
+  id: string,
+  label: string,
+  max: number,
+  optional = false,
+  initial_value?: string,
+): types.InputBlock {
   return {
     type: "input",
     block_id: id,
@@ -199,6 +229,7 @@ function field(id: string, label: string, max: number, optional = false): types.
       type: "plain_text_input",
       action_id: "field",
       multiline: id === "prompt",
+      initial_value,
       max_length: max,
     },
   };
@@ -215,6 +246,7 @@ export function compose(
   owner: Owner,
   kind: Ticket["kind"],
   project?: string,
+  prompt?: string,
 ): types.ModalView {
   if (!ownerFor(db, owner.team, owner.user, owner.channel) || db.meta("halt"))
     throw Error("Check pairing and Safety on your Mac.");
@@ -227,7 +259,8 @@ export function compose(
     throw Error("Choose an active project in Relay → Projects on your Mac.");
   const preferred =
     kind === "task" && (project || projects.length === 1) ? projects[0]?.agent : undefined;
-  const providers = rankAgents(db, preferred, "")
+  const requested = /^\s*(?:ask|have) (claude|codex)\b/i.exec(prompt ?? "")?.[1].toLowerCase();
+  const providers = rankAgents(db, preferred, prompt ?? "")
     .filter((x) => mode(x.agent) === "subscription")
     .sort((a, b) => Number(!!b.ready) - Number(!!a.ready))
     .map(({ agent, ready, limited }) =>
@@ -239,6 +272,12 @@ export function compose(
     );
   if (!providers.length)
     throw Error("Enable a subscription login first. Paid agents are excluded.");
+  if (
+    kind === "task" &&
+    providers.length === 2 &&
+    rankAgents(db, preferred, "").some((x) => x.ready)
+  )
+    providers.unshift(option("suggest", "Use the best verified subscription for this task"));
   const nonce = uid();
   const ticket: Ticket = {
     kind,
@@ -263,7 +302,7 @@ export function compose(
         [
           option("inspect", "Read only"),
           option("write", "Propose changes"),
-          ...(providers.length === 2
+          ...(providers.length >= 2
             ? [option("team", "Propose changes + independent review")]
             : []),
         ],
@@ -276,9 +315,10 @@ export function compose(
       "agent",
       kind === "task" ? "Agent (writes first on a team)" : "Agent",
       providers,
-      providers[0].value,
+      providers.find((x) => x.value === requested)?.value ??
+        providers.find((x) => x.value !== "suggest")!.value,
     ),
-    field("prompt", kind === "task" ? "What should the agent do?" : "Message", 1000),
+    field("prompt", kind === "task" ? "What should the agent do?" : "Message", 1000, false, prompt),
     row(
       kind === "task"
         ? "Read-only tasks start on submission. Writes and sharing with the second reviewer require approval in Messages. Uses subscriptions."
@@ -316,7 +356,13 @@ export function submit(
       db.meta("halt-epoch") !== ticket.epoch
     )
       throw Error("Form closed or expired. Open a fresh one.");
-    const { project, scope, agent } = values;
+    const { project, scope } = values;
+    const agent =
+      values.agent === "suggest" && ticket.kind === "task"
+        ? rankAgents(db, db.get("project", project)?.agent, values.prompt ?? "").find(
+            (x) => x.ready,
+          )?.agent
+        : values.agent;
     const prompt = values.prompt?.trim(),
       title = values.title?.trim() || "";
     if ((agent !== "codex" && agent !== "claude") || mode(agent) !== "subscription")
@@ -391,11 +437,26 @@ export function bindHome(app: App, db: Store) {
     if (db.meta("halt")) return;
     if (name === "chat" || name === "task") {
       try {
+        const source =
+          name === "task" && value.startsWith("draft:")
+            ? db.get("notice", value.slice(6))
+            : undefined;
+        const draft = source?.taskDraft;
+        if (
+          value.startsWith("draft:") &&
+          (!draft ||
+            draft.expires <= Date.now() ||
+            draft.epoch !== db.meta("halt-epoch") ||
+            home ||
+            source?.ts !== body.message?.ts)
+        )
+          throw Error("Draft expired. Send your request again.");
         const view = compose(
           db,
           owner,
           name,
-          name === "task" && value.startsWith("project:") ? value.slice(8) : undefined,
+          name === "task" && value.startsWith("project:") ? value.slice(8) : draft?.project,
+          draft?.prompt,
         );
         await app.client.views.open({ trigger_id: body.trigger_id, view });
       } catch (e) {
@@ -407,16 +468,75 @@ export function bindHome(app: App, db: Store) {
       }
       return;
     }
-    if (name === "brief" || name === "usage") {
+    if (name === "openLink" || name === "previewLink") return;
+    if (name === "release") {
+      const t = db.get("task", value);
+      if (t?.state === "accepted") db.notify(details(t), { releaseTask: t.id });
+      return;
+    }
+    if (name === "confirmGithub" && /^(?:ship|confirm) [a-f0-9]{12}$/.test(value)) {
+      db.receive(owner, { text: `github ${value}`, id: `owner:${value}`, received: Date.now() });
+      return;
+    }
+    if (["draft", "deploy", "rollback", "status"].includes(name)) {
+      const t = db.get("task", value);
+      if (t?.state !== "accepted") return;
+      const command =
+        name === "draft"
+          ? `draft ${t.id} | ${short(t.brief[0])}`
+          : `${name === "status" ? "release" : name} ${t.id}`;
       db.receive(owner, {
-        text: name === "brief" ? "briefing" : "usage",
+        text: `github ${command}`,
+        id: `github:${action.action_ts}`,
+        received: Date.now(),
+      });
+      return;
+    }
+    if (name === "focus") {
+      const p = db.get("project", value);
+      if (p) db.tx(() => focus(db, p));
+      return;
+    }
+    if (name === "laterDigest") {
+      const due = Date.now() + 3600000;
+      if (Number(db.meta("digest-due")) <= Date.now() || !db.meta("digest-due"))
+        db.tx(() => {
+          db.put("meta", "digest-due", due);
+          db.notify("Here’s your latest briefing.", { routine: true, due, digest: "Briefing" });
+          db.notify("I’ll check back in an hour. Quiet hours apply.");
+        });
+      return;
+    }
+    if (name === "restore" && /^[a-f0-9]{12}$/.test(value)) {
+      db.receive(owner, {
+        text: `restore copy ${value}`,
+        id: `restore:${value}`,
+        received: Date.now(),
+      });
+      return;
+    }
+    if (name === "brief" || name === "usage" || name === "plan") {
+      db.receive(owner, {
+        text: name === "brief" ? "briefing" : name === "plan" ? "plan my day" : "usage",
         id: `hub:${name}:${action.action_ts}`,
         received: Date.now(),
       });
       return;
     }
     db.tx(() => {
-      if (name === "nudges") {
+      if (name === "projectNotes") {
+        if (!db.get("project", value)) return;
+        db.notify(
+          db
+            .all("memory")
+            .filter((n) => n.scope === value)
+            .slice(-8)
+            .map(
+              (n) => `${n.id} · ${n.destinations.join(", ") || "private"}\n${n.text.slice(0, 180)}`,
+            )
+            .join("\n") || "No saved notes yet. Select the project and say “Remember that…”",
+        );
+      } else if (name === "nudges") {
         db.put("meta", "mute-nudges", value === "off");
         db.notify(
           value === "off"
@@ -535,4 +655,156 @@ export function chatChoices(db: Store, ids: string[]): types.KnownBlock[] {
     const c = db.get("conversation", id);
     return c ? [row(`${short(c.title)} · ${c.provider}`, button("resume", "Continue", c.id))] : [];
   });
+}
+
+export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
+  if (
+    !n.digest &&
+    !n.projects &&
+    !n.taskChoices &&
+    !n.taskDraft &&
+    !n.projectCard &&
+    !n.restoreCode &&
+    !n.confirmCode &&
+    !n.releaseTask
+  )
+    return;
+  if (db.meta("halt") || db.meta("revoked")) return [row("Relay is locked.")];
+  const list: types.KnownBlock[] = [];
+  const project = (id: string) => db.get("project", id)?.name || id;
+  if (n.digest) {
+    const jobs = priorities(db);
+    const active = db.all("task").filter((t) => ["queued", "running"].includes(t.state));
+    list.push(
+      header(
+        n.digest === "Morning"
+          ? "Good morning"
+          : n.digest === "Evening"
+            ? "Evening update"
+            : n.digest === "Plan"
+              ? "Today’s plan"
+              : "Your briefing",
+      ),
+      row(`${jobs.length} need attention · ${active.length} running or queued`),
+    );
+    if (n.recap) list.push(row(n.recap));
+    const top = jobs[0];
+    if (top)
+      list.push(
+        row(
+          `Start with ${project(top.project)} · ${top.state === "recovery" ? "Check uncertain delivery before retrying" : top.evidence.some((e) => e.verdict === "failed") ? "Resolve failed checks before accepting" : top.state === "input" ? "An agent needs your answer" : top.state === "capacity" ? "Choose whether to wait or reassign" : top.state === "approval" ? "Work is waiting for approval" : "Review the evidence"}`,
+        ),
+      );
+    if (n.digest === "Plan") {
+      for (const [i, t] of jobs.slice(0, 5).entries())
+        list.push(
+          row(
+            `${i + 1}. ${project(t.project)} · ${labels[t.state] ?? t.state}\n${short(t.question || t.brief.at(-1) || "")}`,
+            button("show", "Open", key(t)),
+          ),
+        );
+    }
+    const ready = (t: Task) =>
+      t.state === "review" && !t.evidence.some((e) => e.verdict === "failed");
+    for (const [name, rows] of [
+      ["Decisions", jobs.filter((t) => !ready(t))],
+      ["Ready for review", jobs.filter(ready)],
+    ] as const) {
+      if (n.digest === "Plan") break;
+      if (rows.length) list.push(header(name));
+      for (const t of rows.slice(0, 4)) {
+        const checks = t.evidence.filter((e) => /^(Command ·|Chromium )/.test(e.check));
+        list.push(
+          row(
+            `${project(t.project)} · ${labels[t.state] ?? t.state}${checks.length ? ` · ${checks.filter((e) => e.verdict === "passed").length}/${checks.length} checks passed` : ""}\n${short(t.question || t.report || t.brief.at(-1) || "")}`,
+            button("show", "View", key(t)),
+          ),
+        );
+      }
+    }
+    if (!jobs.length) list.push(row("Nothing waiting for a decision."));
+    const finished = db
+      .all("task")
+      .filter((t) => t.state === "accepted" && !t.reviewOf && Date.now() - t.updated < 86400000)
+      .sort((a, b) => b.updated - a.updated);
+    if (finished.length)
+      list.push(
+        row(
+          `Accepted in the past day · ${finished.length}\n${finished
+            .slice(0, 3)
+            .map((t) => `${project(t.project)} · ${short(t.brief.at(-1) || "")}`)
+            .join("\n")}`,
+        ),
+      );
+    list.push(
+      actions(
+        button("refresh", "Review work", "0"),
+        ...(n.digest === "Plan"
+          ? [button("usage", "Check usage")]
+          : [button("plan", "Plan my day")]),
+        button("laterDigest", "In 1 hour"),
+      ),
+    );
+    return list;
+  }
+  list.push(row(n.text));
+  if (n.confirmCode)
+    list.push(
+      actions(
+        button(
+          "confirmGithub",
+          n.confirmCode.startsWith("ship") ? "Confirm deployment" : "Confirm GitHub write",
+          n.confirmCode,
+        ),
+      ),
+    );
+  if (n.releaseTask) {
+    const t = db.get("task", n.releaseTask);
+    const binding = t && db.meta<Binding>(`github:${t.project}`);
+    if (t && t.state === "accepted" && binding?.publish && checksPassed(t)) {
+      const r = releaseFor(db, t.id);
+      if (!r) list.push(actions(button("draft", "Prepare draft PR", t.id)));
+      else if (r.repo === binding.name) {
+        const controls = [
+          button("status", "Check status", t.id),
+          {
+            ...button("openLink", "Open PR", t.id),
+            url: `https://github.com/${r.repo}/pull/${r.pr}`,
+          },
+        ];
+        if (binding.environment && r.state === "Merged")
+          controls.push(button("deploy", "Review deployment", t.id));
+        if (
+          binding.environment &&
+          r.previous &&
+          !r.rollback &&
+          ["Shipped", "error", "failure"].includes(r.state)
+        )
+          controls.push(button("rollback", "Review rollback", t.id));
+        if (r.url && new URL(r.url).host === binding.previewHost)
+          controls.push({ ...button("previewLink", "View preview", t.id), url: r.url });
+        list.push(row(`${r.repo} · PR #${r.pr} · ${r.state}`), actions(...controls));
+      }
+    }
+  }
+  if (n.taskDraft) list.push(actions(button("task", "Review task", `draft:${n.id}`)));
+  if (n.projectCard)
+    list.push(
+      actions(
+        button("task", "New task", `project:${n.projectCard}`),
+        button("projectNotes", "Saved notes", n.projectCard),
+        button("refresh", "Review work", "0"),
+      ),
+    );
+  for (const id of n.projects ?? [])
+    list.push(row(project(id), button("focus", "Open project", id)));
+  for (const id of n.taskChoices ?? []) {
+    const t = db.get("task", id.split(":")[0]);
+    if (t && key(t) === id)
+      list.push(
+        row(`${project(t.project)} · ${short(t.brief.at(-1) || "")}`, button("show", "View", id)),
+      );
+  }
+  if (n.restoreCode) list.push(actions(button("restore", "Restore separate copy", n.restoreCode)));
+  return list;
 }

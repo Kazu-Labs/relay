@@ -15,6 +15,7 @@ import {
   runnerImage,
   shell,
   shellSchema,
+  viewports,
 } from "./sandbox.js";
 import { evidence, label, move } from "./state.js";
 import {
@@ -175,19 +176,22 @@ export class Worker {
         stage = new Stage(t);
       }
       const workspace = stage;
-      const before =
-        stage && t.write && policy.browser && process.env.RELAY_VISUAL_REVIEW === "1"
-          ? (
-              await browserCheck(
-                image,
-                browserImage,
-                stage.copy(),
-                policy.browser,
-                abort.signal,
-                join(db.root, "evidence", t.id, `r${t.revision}`, "before"),
-              )
-            ).artifact
-          : undefined;
+      const before = new Map<string, string>();
+      if (stage && t.write && (policy.visual || process.env.RELAY_VISUAL_REVIEW === "1")) {
+        for (const viewport of viewports(policy)) {
+          check();
+          const shot = await browserCheck(
+            image,
+            browserImage,
+            stage.copy(),
+            viewport,
+            abort.signal,
+            join(db.root, "evidence", t.id, `r${t.revision}`, "before"),
+            false,
+          );
+          if (shot.artifact) before.set(shot.check, shot.artifact);
+        }
+      }
       const execute = async (args: unknown) => {
         check();
         if (!acked || closed || !workspace || ++calls > 80)
@@ -295,7 +299,7 @@ export class Worker {
           abort.signal,
         );
         check();
-        if (before) for (const e of checks) if (e.artifact) e.before = before;
+        for (const e of checks) if (e.artifact) e.before = before.get(e.check);
         t.evidence.push(...checks);
       }
       if (this.demo && !result.simulatedFailure && (t.reviewer || t.reviewOf || t.automation))
@@ -361,7 +365,7 @@ export class Worker {
           t.files.length ? `Files · ${t.files.slice(0, 6).join(", ")}` : "",
           evidence(t).slice(0, 850),
           t.evidence.some((e) => e.artifact)
-            ? `Visual evidence saved locally. Inspect with relay task show ${t.id}. To share with Slack send visuals ${key(t)}.`
+            ? `See screenshots in Tasks on your Mac. To share in Slack, enable private uploads and send visuals ${key(t)}.`
             : "",
           t.reviewedBy
             ? `Independent review · ${t.reviewedBy} · wait for the report before accepting.`
@@ -374,7 +378,8 @@ export class Worker {
         db.notify(summary, {
           ref: ref(t),
           routine: true,
-          batch: t.question ? undefined : p.id,
+          thread: t.replyThread,
+          batch: t.question || t.replyThread ? undefined : p.id,
           due:
             Date.now() +
             (this.demo || t.question ? 0 : Number(process.env.RELAY_BATCH_SECONDS ?? 300) * 1000),

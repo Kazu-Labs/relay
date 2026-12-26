@@ -18,6 +18,21 @@ After pairing, send **home** in your Slack DM or open **Apps → Relay → Home*
 
 Opening Home and looking up chats use no model allowance. New forms use subscriptions only. The cloud-assisted `home` command shows a text summary and Mac queue status. See [Slack setup and upgrades](docs/setup.md#slack-socket-mode).
 
+### A day with Relay
+
+In the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Open **Context** to give it a short alias such as *website*. Then try these messages in your paired Slack DM.
+
+| Send | What happens |
+| --- | --- |
+| Let’s work on my website | Shows recent work, project goals and a subscription recommendation. Pick a project if several match. |
+| Remember that we prefer simple backgrounds | Saves a private project note. Use Memory on the Mac to edit or share it. |
+| Fix the heading | With an active project, opens a draft to review before sending. Changes still need approval. |
+| Have Claude double-check that | Offers a second opinion on a suitable Codex patch. Confirm before sharing. |
+| Go with the first version | Offers a separate copy from a saved checkpoint. The original stays intact. |
+| What should I focus on today? | Ranks open decisions and links back to the reports. |
+
+Check **Tasks → Compare screenshots** on the Mac for configured browser tests. Optional [GitHub releases](docs/integrations.md#release-a-reviewed-change) support draft PRs, trusted preview links, deployment requests and rollback. Only enable these for a repository you control.
+
 ### Use Relay.app on a Mac
 
 The [Mac setup wizard](docs/mac-wizard.md) checks your clients, offers a private install, opens subscription sign-ins, connects Slack and prepares a practice task with Docker and Chromium. Fresh Mac app profiles have a $0 daily API budget. Developer previews require validation on real Macs before a signed release.

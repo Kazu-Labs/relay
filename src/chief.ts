@@ -81,7 +81,7 @@ export function localParts(s: string): Part[] {
     }));
 }
 export const completionRequest =
-  /^(?:please )?(?:remind me|let me know|notify me|ping me) when (?:it(?:[’']s| is)|this(?:[’']s| is)|you(?:[’']re| are)) (?:ready|done|finished)[?.!]*$/i;
+  /^(?:please )?(?:remind me|let me know|notify me|ping me) when (?:(?:everything|all (?:the )?(?:tests|checks)) pass(?:es)?|(?:it(?:[’']s| is)|this(?:[’']s| is)|you(?:[’']re| are)) (?:ready|done|finished))[?.!]*$/i;
 export const localCommand = (text: string) =>
   /^(?:status|usage|briefing|help|diff|details|pause|resume|cancel|accept|approve|reject|waive|reassign|rule|rules|goal|prioritize|focus|retry|artifact)\b|\b(?:spent|usage|quota|close to (?:its |the )?limit|needs (?:me|my)|working on|accomplish|stuck|least confident|what should i prioritize|current goal|what rules|looks good|focus on)\b/i.test(
     text.trim(),

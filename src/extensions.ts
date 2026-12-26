@@ -149,6 +149,10 @@ export async function externalControl(db: Store, m: Message, demo: boolean) {
     return true;
   });
   if (!reserved) return true;
+  const ticket = /^github (confirm|ship) ([a-f0-9]{12})$/.exec(m.text.trim());
+  const releaseTask = ticket
+    ? db.meta<{ task: string }>(`publish:${ticket[1] === "ship" ? "ship:" : ""}${ticket[2]}`)?.task
+    : /^github (?:deploy|release|rollback) (R-[a-f0-9]{8})$/.exec(m.text.trim())?.[1];
   let result: string;
   try {
     result = demo
@@ -163,7 +167,13 @@ export async function externalControl(db: Store, m: Message, demo: boolean) {
   }
   db.tx(() => {
     db.log("external-finish", m.id);
-    if (db.meta("halt-epoch") === epoch && !db.meta("halt")) db.notify(result);
+    if (db.meta("halt-epoch") === epoch && !db.meta("halt")) {
+      const confirmCode =
+        isGit && /^github (?:issue |draft |deploy |rollback )/i.test(m.text.trim())
+          ? result.match(/github ((?:confirm|ship) [a-f0-9]{12})$/)?.[1]
+          : undefined;
+      db.notify(result, { confirmCode, releaseTask: confirmCode ? undefined : releaseTask });
+    }
   });
   return true;
 }

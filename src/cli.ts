@@ -314,8 +314,10 @@ projects.command("insights <id>").action((id) => print(insights(db, id)));
 projects
   .command("github <id> <repo>")
   .option("--publish", "Enable owner-confirmed issue creation and draft PRs")
+  .option("--environment <name>", "Enable confirmed GitHub deployments")
+  .option("--preview-host <host>", "Allow links from this HTTPS deployment hostname")
   .action((id, repo, o) => {
-    db.tx(() => bindGitHub(db, id, repo, !!o.publish));
+    db.tx(() => bindGitHub(db, id, repo, !!o.publish, o.environment, o.previewHost));
     print(
       `Repository bound. ${o.publish ? "Writes require preview and confirmation." : "Read-only."}`,
     );

@@ -22,7 +22,15 @@ Send **home** in the paired DM. Choose **New chat**, pick your signed-in agent a
 
 If you already have a Socket Mode app, keep your pairing. Stop the old listener and open the updated app before sending **home**. To enable the native tab, open [your Slack app](https://api.slack.com/apps), enable **App Home → Home Tab** and add **app_home_opened** under **Event Subscriptions → Subscribe to bot events**. Keep **message.im** and **Interactivity** enabled. Save and reopen Home.
 
-For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and click **Add read-only**. Prepare the Docker runner before starting project work. In Slack, choose **New task** beside the project and ask for a read-only review. Use **Allow proposals** on the Mac if you want changes. Relay will ask for approval in Slack.
+For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and select **Review setup**. You can also use **From public GitHub** to clone a trusted repository. Review the suggested commands. For a browser test, enter visible text you expect and optionally a CSS selector to click. Leave the text empty to skip the browser test. Click **Add read-only**. Prepare the Docker runner before starting project work. In Slack, choose **New task** beside the project and ask for a read-only review. Use **Allow proposals** on the Mac if you want changes. Relay will ask for approval in Slack.
+
+## Make a project easy to find
+
+Use **Projects → Context** to set a goal and aliases such as *website, portfolio*. Goals go to project agents. In Slack, send “Let’s work on my portfolio”, then “Remember that we prefer a simple background”. A project stays selected for 30 minutes. The next supported task request opens a draft you can review. Use **Memory** to inspect, edit, share or delete individual notes. Edited notes return to private.
+
+**Tasks → Compare screenshots** shows locally saved phone and desktop captures for configured writes. The test runner must have the tools and dependencies your project requires. Use the practice project first if unsure. For optional Slack uploads, grant files:write, reinstall the Slack app, then enable confirmed uploads in **Setup → GitHub and private Slack uploads**. Review screenshots and recordings before sharing.
+
+Send “Plan my day” to see the next decisions, “Have Claude double-check that” to offer a second opinion on a Codex patch or “Go with the first version” to offer a separate restore. If several tasks match, open one and reply in its thread.
 
 ## Try the two-agent practice task
 
@@ -32,7 +40,7 @@ For conversation only, send `new Codex Ideas | Suggest three weekend trips` or `
 
 ## Return or stop
 
-To change your notification schedule, stop the listener, open **Setup → Quiet hours and briefings**, save and restart. **Mute reminders** in Slack Home disables automatic follow-ups while keeping task results. The Swift menu-bar build on macOS 13 or later offers **Open Relay at login** and **Resume last mode on open** as separate choices. The Finder ZIP preview uses a simpler launcher without those menu options.
+To change your notification schedule, stop the listener, open **Setup → Quiet hours and briefings**, save and restart. **Mute reminders** in Slack Home disables automatic follow-ups while keeping task results. The Swift menu-bar build on macOS 13 or later offers **Open Relay at login** and **Resume last mode on open** as separate choices. **Recover after a listener crash** applies to listeners started by the Swift menu. It makes up to three delayed restart attempts and leaves uncertain jobs held. A listener started from Setup is separate. The Finder ZIP preview uses a simpler launcher without these menu options or automatic updates.
 
 The local listener continues when you close the page. Use **Setup → Stop listener** before changing credentials or moving the app. Reopen Relay.app to get a new private dashboard session. A stopped listener can be restarted from Setup. The local profile prevents idle sleep while listening. Keep the Mac online with the lid open. For sleep-time queuing, see [operating modes](modes.md).
 

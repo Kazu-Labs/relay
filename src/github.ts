@@ -2,10 +2,16 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { checksPassed, reviewed } from "./flows.js";
+import {
+  confirmation,
+  type Binding as Repo,
+  shipping,
+  shippingControl,
+  shipTicket,
+} from "./shipping.js";
 import { type Message, redact, type Store, uid } from "./store.js";
 import { reviewedPatch } from "./workspace.js";
 
-type Repo = { name: string; publish: boolean };
 type Publish = {
   project: string;
   repo: string;
@@ -13,11 +19,23 @@ type Publish = {
   expires: number;
   task?: string;
   hash?: string;
+  version: number;
 };
-export function bindGitHub(db: Store, id: string, name: string, publish = false) {
-  if (!db.get("project", id) || !/^[-\w]+\/[\w-][\w.-]*$/.test(name))
+export function bindGitHub(
+  db: Store,
+  id: string,
+  name: string,
+  publish = false,
+  environment?: string,
+  previewHost?: string,
+) {
+  if (!db.get("project", id) || !/^[a-zA-Z0-9][a-zA-Z0-9-]*\/[\w-][\w.-]*$/.test(name))
     throw Error("Choose a registered project and owner/repository.");
-  db.put("meta", `github:${id}`, { name, publish });
+  if (environment && (!publish || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/.test(environment)))
+    throw Error("Enable publishing and select a valid GitHub environment.");
+  if (previewHost && (!publish || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(previewHost)))
+    throw Error("Enable publishing and enter a trusted HTTPS hostname.");
+  db.put("meta", `github:${id}`, { name, publish, environment, previewHost });
   db.log("github-config", id, { name, publish });
 }
 function readRepo(db: Store, project: string) {
@@ -55,24 +73,42 @@ export async function github(db: Store, m: Message, transport = fetch) {
     !token ||
     [
       process.env.RELAY_OPENAI_API_KEY,
+      process.env.RELAY_ANTHROPIC_API_KEY,
+      process.env.SLACK_APP_TOKEN,
+      process.env.RELAY_GEMINI_API_KEY,
       process.env.SLACK_BOT_TOKEN,
       process.env.RELAY_CHATGPT_API_KEY,
       process.env.RELAY_CLAUDE_CHAT_API_KEY,
     ].includes(token)
   )
     return "Configure a dedicated fine-grained RELAY_GITHUB_TOKEN locally.";
-  if (!read && !preview && !confirm) return usage;
+  const action = shipping.exec(raw),
+    ship = confirmation.exec(raw)?.[1];
+  const pending = ship ? shipTicket(db, ship) : undefined;
+  if (ship && (!pending || pending.expires <= Date.now()))
+    return "Expired or already submitted. Check GitHub.";
+  if (!read && !preview && !confirm && !ship && !action) return usage;
   const ticket = confirm ? `publish:${confirm[1]}` : "";
   const request = ticket ? db.meta<Publish>(ticket) : undefined;
   if (confirm && (!request || request.expires <= Date.now()))
     return "Expired or already submitted. Check GitHub before retrying.";
-  const taskId = preview?.[1].toLowerCase() === "draft" ? preview[2] : request?.task;
+  const taskId =
+    preview?.[1].toLowerCase() === "draft"
+      ? preview[2]
+      : (request?.task ?? pending?.task ?? action?.[2]);
   const task = taskId ? publishable(db, taskId) : undefined;
   const project = task?.project ?? read?.[2] ?? preview?.[2] ?? request?.project ?? "";
   const repo = readRepo(db, project);
   const p = db.get("project", project)!;
   const epoch = db.meta("halt-epoch");
   const check = () => {
+    const active = db.get("project", project);
+    if (
+      !active ||
+      active.updated !== p.updated ||
+      JSON.stringify(readRepo(db, project)) !== JSON.stringify(repo)
+    )
+      throw Error("Project access changed.");
     if (db.meta("halt") || db.meta("revoked") || db.meta("halt-epoch") !== epoch)
       throw Error("Dispatch stopped.");
   };
@@ -117,6 +153,20 @@ export async function github(db: Store, m: Message, transport = fetch) {
     ].join("\n");
   }
   if (!repo.publish || p.paused) return "GitHub writes disabled. Enable locally for this project.";
+  if (task && (action || ship))
+    return shippingControl(
+      db,
+      task,
+      p,
+      repo,
+      action?.[1] ?? (pending?.rollback ? "rollback" : "deploy"),
+      call,
+      () => {
+        check();
+        publishable(db, task.id);
+      },
+      ship,
+    );
   if (preview) {
     const code = uid().replaceAll("-", "").slice(0, 12);
     db.tx(() => {
@@ -127,6 +177,7 @@ export async function github(db: Store, m: Message, transport = fetch) {
         task: task?.id,
         hash: task?.fingerprint,
         title: preview[3],
+        version: p.updated,
         expires: Date.now() + 300000,
       });
     });
@@ -135,6 +186,7 @@ export async function github(db: Store, m: Message, transport = fetch) {
   if (
     !request ||
     request.repo !== repo.name ||
+    request.version !== p.updated ||
     request.hash !== task?.fingerprint ||
     request.project !== project
   )
@@ -176,6 +228,16 @@ export async function github(db: Store, m: Message, transport = fetch) {
     base: p.branch,
     head: branch,
     draft: true,
+  });
+  db.tx(() => {
+    db.put("meta", `release:${task.id}`, {
+      repo: repo.name,
+      pr: z.number().int().positive().parse(pr.number),
+      head: commit.sha,
+      tree: newTree.sha,
+      state: "Draft PR",
+    });
+    db.log("draft-opened", task.id, { pr: pr.number });
   });
   return `Draft PR opened · ${repo.name} #${z.number().parse(pr.number)}`;
 }

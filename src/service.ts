@@ -153,6 +153,13 @@ export async function serve(
   await Promise.all([worker.idle(), chats.idle(), delivery, planning]);
   channel?.stop();
   await app?.stop();
+  const end = join(db.root, "runtime.json");
+  const tmp = `${end}.${uid()}`;
+  writeFileSync(tmp, JSON.stringify({ pid: process.pid, at: Date.now(), state: "stopped" }), {
+    mode: 0o600,
+    flag: "wx",
+  });
+  renameSync(tmp, end);
   db.put("meta", "connection", { state: "stopped", at: Date.now() });
   db.put("meta", "pid", null);
 }
