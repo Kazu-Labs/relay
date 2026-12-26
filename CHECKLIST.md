@@ -14,11 +14,15 @@
 - [x] Budget, retention, access and dispatch-lock regression tests
 - [x] Staged production JavaScript dependency smoke test on Linux
 - [ ] Confirm current platform terms and review redistribution licenses
-- [ ] Mac build, clean install, upgrade, notarization and uninstall verification
+- [x] Swift app build and ad hoc DMG packaging on GitHub's macOS runner
+- [ ] Developer ID signing, notarization, clean install, update and uninstall on physical Macs
 - [ ] Private beta and release-owner review per [release guide](docs/release.md)
 
 ## 0.6 verification
 
+- [x] Desktop and mobile wizard flows with simulated Slack and provider logins
+- [x] One-use OAuth callback, draft delivery, withdrawal and stale approval tests
+- [x] Project discovery, ambiguous follow-ups, review actions and separate-copy restoration
 - [x] Private memory, sharing, revocation and provider-specific prompt tests
 - [x] Real isolated patch, second read-only worktree, Chromium capture and recovery checkpoint with synthetic agents
 - [x] Nine dashboard views and guarded sharing dialog in Chromium

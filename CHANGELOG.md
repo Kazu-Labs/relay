@@ -2,6 +2,12 @@
 
 ## 0.6.0-alpha.1 · Unreleased
 
+- Added a Mac setup wizard with subscription checks, optional Slack OAuth, a guided practice task and connection diagnostics.
+- Added Slack Home, project aliases, conversational follow-ups, task drafts with delivery tracking and withdrawal, and reconnect notices for delayed Mac requests.
+- Added repository discovery, workflow suggestions, project preferences and optional approval for read-only tasks.
+- Added local result reviews with independent reports, automated checks, patch comparisons and restoration to a separate worktree.
+- Added release preflight checks and optional signed Sparkle update feed staging. Developer preview ZIPs remain unsigned.
+- Updated the isolated browser runner to Playwright Core 1.66.1 and the GitHub Actions workflow to Node 24-compatible actions.
 - Added private notes with revision-bound destination grants, context inspection, and dashboard controls.
 - Added two-agent subscription workflows, exact patch review, scoped feedback, advisory routing and read-only schedules.
 - Added opt-in Chromium recordings and comparison images, patch checkpoints, project insights, task metrics and richer daily briefings.
