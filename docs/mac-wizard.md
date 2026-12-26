@@ -11,18 +11,28 @@
 ## Walk through setup
 
 - **This Mac** checks for Codex and Claude Code. Install clients to download both official packages into a versioned folder in your private profile. The app includes Node and npm. It never needs a global install or a shell command.
-- **Subscriptions** checks existing logins. Click **Sign in** for each missing account and finish in your default browser. Codex uses a dedicated profile and ChatGPT login. Claude Code shares the Mac’s regular Claude.ai login. The supported personal plans are ChatGPT Plus/Pro and Claude Pro/Max. Disable overages and automatic credit purchases with each provider. This wizard uses no paid model keys. A fresh profile has a $0 daily API budget. The allowance of each subscription applies.
+- **Subscriptions** checks existing logins. Click **Sign in** and finish in your default browser. One verified login is enough to chat. Sign in to both for the two-agent practice task. Codex uses a dedicated profile and ChatGPT login. Claude Code shares the Mac’s regular Claude.ai login. The supported personal plans are ChatGPT Plus/Pro and Claude Pro/Max. Disable overages and automatic credit purchases with each provider. This wizard uses no paid model keys. A fresh profile has a $0 daily API budget. The allowance of each subscription applies.
 - **Slack connection** opens Slack’s app creation page with the local manifest. If the form is blank, use **Create New App → From a manifest**, choose the workspace and paste the wizard's YAML. Review the two scopes for direct messages and sending replies. Create the app. Generate an app token with **connections:write** under **Basic Information → App-Level Tokens**. Install the app to your workspace under **OAuth & Permissions**. Paste the xapp- and xoxb- values only into the local wizard. Click **Verify and save**. Relay validates the bot and Socket Mode credentials with Slack and stores them in a private .env file.
 - **Pair your private DM** by starting the listener and sending the one-use code alone in **Slack → Apps → Relay → Messages** within ten minutes. Send `usage` to verify the connection. Pairing confirms that this DM reaches your Mac. Seeing a connected socket alone does not confirm delivery.
 - **First task** lets you finish with chat, or prepare real coding work. Approve Apple’s Git installation if prompted. If Docker Desktop is missing, use **Get Docker**, finish Docker’s installer and open Docker Desktop. Once the engine is ready, choose **Check again → Build runner → Create Playground**. Relay builds the Docker image locally, creates a new Git project, and registers the tests. Building can take several minutes. Nothing is sent to a model by setup.
 
-## Try it
+## Start in Slack
 
-Use **Copy task** and paste into the paired main DM. Inspect the request and use its exact approval command. Claude Code changes the broken Start button. Relay runs Node tests and checks that clicking the button in Chromium produces Ready. Codex receives a separate read-only copy for review if the checks pass. Inspect both reports, the diff and individual check results before accepting. Acceptance leaves your main checkout unchanged.
+Send **home** in the paired DM. Choose **New chat**, pick your signed-in agent and ask it to plan your week. Open **Home → Continue** and reply in the thread to follow up. Opening the workspace is free. Sending a prompt uses your subscription.
+
+If you already have a Socket Mode app, keep your pairing. Stop the old listener and open the updated app before sending **home**. To enable the native tab, open [your Slack app](https://api.slack.com/apps), enable **App Home → Home Tab** and add **app_home_opened** under **Event Subscriptions → Subscribe to bot events**. Keep **message.im** and **Interactivity** enabled. Save and reopen Home.
+
+For your own code, choose **Projects → Choose folder…** on the Mac, select a trusted Git repository, check its name and click **Add read-only**. Prepare the Docker runner before starting project work. In Slack, choose **New task** beside the project and ask for a read-only review. Use **Allow proposals** on the Mac if you want changes. Relay will ask for approval in Slack.
+
+## Try the two-agent practice task
+
+Use **Copy task** and paste into the paired main DM. Inspect the request and choose **Approve**. Claude Code changes the broken Start button. Relay runs Node tests and checks that clicking the button in Chromium produces Ready. Codex receives a separate read-only copy for review if the checks pass. Inspect both reports, the diff and individual check results before accepting. Acceptance leaves your main checkout unchanged.
 
 For conversation only, send `new Codex Ideas | Suggest three weekend trips` or `new Claude Code Ideas2 | Compare train and bus travel`. Both use subscription allowance.
 
 ## Return or stop
+
+To change your notification schedule, stop the listener, open **Setup → Quiet hours and briefings**, save and restart. **Mute reminders** in Slack Home disables automatic follow-ups while keeping task results. The Swift menu-bar build on macOS 13 or later offers **Open Relay at login** and **Resume last mode on open** as separate choices. The Finder ZIP preview uses a simpler launcher without those menu options.
 
 The local listener continues when you close the page. Use **Setup → Stop listener** before changing credentials or moving the app. Reopen Relay.app to get a new private dashboard session. A stopped listener can be restarted from Setup. The local profile prevents idle sleep while listening. Keep the Mac online with the lid open. For sleep-time queuing, see [operating modes](modes.md).
 

@@ -56,7 +56,9 @@ export class Store extends Journal {
         this.put("meta", "owner", owner);
         this.put("meta", "pair", null);
         this.put("meta", `done:${m.id}`, true);
-        this.notify("Paired. Try “new Codex Trip | Plan a weekend”, “conversations” or “help”.");
+        this.notify(
+          "Paired. Open Home or send “home” to start a chat, choose a project or review work.",
+        );
         return true;
       }
       if (

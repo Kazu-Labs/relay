@@ -78,7 +78,7 @@ export function prune(db: Journal, now = Date.now()) {
     db.put("meta", "prune-next", now + 3600000);
     db.db
       .prepare(
-        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%') AND json_extract(value,'$.expires')<?",
+        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%' OR id LIKE 'form:%') AND json_extract(value,'$.expires')<?",
       )
       .run(now);
     if (!Number.isInteger(days) || days < 1) return;
@@ -108,6 +108,54 @@ export function historyControl(db: Journal, m: Message, forward: (text: string) 
     db.notify(text);
     return true;
   };
+
+  // Opening context costs nothing. A new message in the linked thread is a separate action.
+  const resume =
+    /^(?:continue|resume|pick up|open)(?: (?:the|my))? (?:what we (?:discussed|talked about)|where we left off|(?:chat|conversation|session)(?: about)?)(?: (today|yesterday))?(?: (?:about )?([^|?]+?))?[?.!]*$/i.exec(
+      s,
+    );
+  const named = /^(?:continue|resume|open) ([^|?]+?)[?.!]*$/i.exec(s);
+  if (
+    resume ||
+    (named &&
+      /^continue /i.test(s) &&
+      !/^continue (?:[CR]-[a-f0-9]{8}|(?:the )?(?:codex|claude code|claude|chatgpt|chief) (?:chat|session|conversation))\b/i.test(
+        s,
+      ))
+  ) {
+    const date = resume?.[1]
+      ? new Date(
+          Date.parse(day(Date.now())) - (resume[1].toLowerCase() === "yesterday" ? 86400000 : 0),
+        )
+          .toISOString()
+          .slice(0, 10)
+      : undefined;
+    const query = (resume ? resume[2] : named?.[1])?.trim() ?? "";
+    const matches = search(db, query, "", date);
+    const exact = matches.filter((x) => query && x.title.toLowerCase() === query.toLowerCase());
+    const results = exact.length === 1 ? exact : matches;
+    if (results.length === 1) {
+      const c = results[0];
+      db.notify(
+        `${c.title} · ${c.provider} · ${["codex", "claude-code"].includes(c.provider) ? "subscription" : "paid API"}\n${c.excerpt}\nReply in this thread to continue.`,
+        { conversation: c.id },
+      );
+      return true;
+    }
+    if (results.length > 1) {
+      db.notify(
+        "Which conversation?\n" +
+          results
+            .slice(0, 5)
+            .map((r) => `${r.id} · ${r.provider} · ${r.title}`)
+            .join("\n"),
+        { choices: results.slice(0, 5).map((r) => r.id) },
+      );
+      return true;
+    }
+    if (resume) return say("No matching conversation. Try “conversations” or a different topic.");
+  }
+
   const natural =
     /^(?:what (?:did i discuss|was i discussing)|what did we discuss)(?: with (claude code|codex|chatgpt|claude|chief))?( yesterday| today)?(?: about (.+?))?\??$/i.exec(
       s,

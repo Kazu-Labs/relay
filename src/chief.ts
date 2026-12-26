@@ -80,13 +80,21 @@ export function localParts(s: string): Part[] {
           : "follow",
     }));
 }
+export const completionRequest =
+  /^(?:please )?(?:remind me|let me know|notify me|ping me) when (?:it(?:[’']s| is)|this(?:[’']s| is)|you(?:[’']re| are)) (?:ready|done|finished)[?.!]*$/i;
 export const localCommand = (text: string) =>
   /^(?:status|usage|briefing|help|diff|details|pause|resume|cancel|accept|approve|reject|waive|reassign|rule|rules|goal|prioritize|focus|retry|artifact)\b|\b(?:spent|usage|quota|close to (?:its |the )?limit|needs (?:me|my)|working on|accomplish|stuck|least confident|what should i prioritize|current goal|what rules|looks good|focus on)\b/i.test(
     text.trim(),
   );
 export async function propose(db: Store, text: string, demo: boolean) {
   const parts = localParts(text);
-  if (demo || !process.env.RELAY_OPENAI_API_KEY || parts.every((p) => localCommand(p.text)))
+  if (
+    demo ||
+    completionRequest.test(text.trim()) ||
+    /^(?:get |ask for )?(?:a )?second opinion[?.!]*$/i.test(text.trim()) ||
+    !process.env.RELAY_OPENAI_API_KEY ||
+    parts.every((p) => localCommand(p.text))
+  )
     return parts;
   const projects = db.all("project").map((p) => [p.name, ...p.aliases]);
   const tasks = db

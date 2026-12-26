@@ -85,6 +85,8 @@ export type Message = {
   received: number;
 };
 export type Notice = {
+  hub?: number;
+  choices?: string[];
   id: string;
   text: string;
   ref?: Ref;

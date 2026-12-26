@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dashboard, snapshot } from "../dist/control.js";
@@ -74,6 +74,9 @@ await page.route("**/control", (route) => {
     case "wizard.practice":
       info.practice = true;
       break;
+    case "chooseFolder":
+      json = "/Users/test/Code/Folio";
+      break;
     case "wizard.finish":
       info.onboarding = false;
       break;
@@ -102,6 +105,7 @@ try {
   await shot("intro");
   await click("install");
   await click("codex");
+  await page.getByText("Continue with one agent →").waitFor();
   await click("claude");
   await shot("accounts");
   await click("next");
@@ -127,7 +131,32 @@ try {
   );
   await click("finish");
   await page.getByRole("button", { name: "Overview", exact: true }).waitFor();
+  await page.getByText(/Idle sleep prevention/).waitFor();
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await page.getByRole("button", { name: "Choose folder…" }).click();
+  await page.waitForFunction(
+    () => document.querySelector("#project [name=name]").value === "Folio",
+  );
+  assert.equal(await page.inputValue("#project [name=path]"), "/Users/test/Code/Folio");
+  await shot("folder");
   assert.deepEqual(errors, []);
+  // Exercise the real local server contract, with no Slack credentials or provider calls.
+  const clean = new Store(mkdtempSync(join(tmpdir(), "relay-prefs-")));
+  const prefs = await dashboard(clean);
+  try {
+    await page.unrouteAll();
+    await page.goto(prefs.url);
+    await page.locator("#settings").waitFor();
+    await page.getByText("Quiet hours and briefings").click();
+    await page.fill("[name=RELAY_QUIET_FROM]", "20:15");
+    await page.locator("#settings button.primary").click();
+    await page.getByText("Saved. Start Relay to apply.").waitFor();
+    assert.match(readFileSync(join(clean.root, ".env"), "utf8"), /RELAY_QUIET_FROM=20:15/);
+    assert.deepEqual(errors, []);
+  } finally {
+    prefs.server.close();
+    clean.db.close();
+  }
   console.log("Mac wizard passed with simulated integrations on desktop and mobile.");
 } finally {
   await browser.close();

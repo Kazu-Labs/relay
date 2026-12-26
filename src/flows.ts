@@ -57,7 +57,7 @@ function subscription(...names: Agent[]) {
   if (names.some((a) => mode(a) !== "subscription"))
     throw Error("Workflows require subscription mode. No paid fallback.");
 }
-const safe = (text: string) => {
+export const safe = (text: string) => {
   if (
     !text.trim() ||
     text.length > 1000 ||
@@ -69,9 +69,9 @@ const safe = (text: string) => {
   )
     throw Error("Use a short, non-sensitive local project request.");
 };
-export function recommendation(db: Store, p: Project, text: string) {
+export function rankAgents(db: Store, preferred: Agent | undefined, text: string) {
   const jobs = db.all("task");
-  const ranking = agents
+  return agents
     .map((agent) => {
       const h = db.meta<{ state: string; at: number; quota?: string }>(
         `health-${agent}-subscription`,
@@ -85,15 +85,19 @@ export function recommendation(db: Store, p: Project, text: string) {
         ? "codex"
         : /implement|write|build|design/i.test(text)
           ? "claude"
-          : p.agent;
+          : preferred;
       return {
         agent,
-        score: (fit === agent ? 2 : 0) + (p.agent === agent ? 1 : 0) - busy * 2,
+        score: (fit === agent ? 2 : 0) + (preferred === agent ? 1 : 0) - busy * 2,
+        limited: !!h && /capacity|limit reached/i.test(h.state),
         ready: verified && mode(agent) === "subscription",
         detail: `${agent} · ${mode(agent)} · ${h?.state || "unchecked"} · ${h?.quota || "quota unknown"} · ${busy} active or queued`,
       };
     })
     .sort((a, b) => b.score - a.score);
+}
+export function recommendation(db: Store, p: Project, text: string) {
+  const ranking = rankAgents(db, p.agent, text);
   const best = ranking.find((x) => x.ready);
   return [
     best
@@ -132,6 +136,7 @@ export function collaborate(db: Store, t: Task, demo: boolean) {
     if (!w || !reviewed(db, w) || w.reviewedBy !== t.id) return;
     db.notify(
       `Independent review · ${w.id} r${w.revision} by ${t.agent} (${t.id})\nWriter · ${w.report?.slice(0, 360)}\nReviewer · ${t.report?.slice(0, 900)}\n${checksPassed(w) ? "Writer checks passed" : "Check evidence manually"} · ${checksPassed(t) ? "Reviewer checks passed" : "Check reviewer evidence manually"}\nRequest fixes with “address ${key(t)}” or inspect details before accepting ${w.id}. No merge.`,
+      { ref: ref(w) },
     );
     return;
   }

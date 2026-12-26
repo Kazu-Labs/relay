@@ -172,6 +172,24 @@ export function routeCloud(db: Journal, m: Message) {
     }
     return notify("Unlinked thread. Use the main DM with the conversation ID.");
   }
+  if (/^(?:home|menu|open relay|show (?:me )?(?:my )?workspace)[.!?]*$/i.test(text)) {
+    const last = db.meta<number>("link-last");
+    const queued = db.all("mail").filter((x) => x.state === "pending").length;
+    const recent = [
+      ...remoteChats(db).map((c) => `${c.title} · Mac · ${c.id}`),
+      ...listChats(db),
+    ].slice(0, 5);
+    return notify(
+      [
+        "Relay · cloud-assisted",
+        `Last Mac contact · ${last ? new Date(last).toISOString() : "never"}`,
+        `${queued} waiting for your Mac. Local work runs after reconnection.`,
+        "For projects send “mac status”. To start a subscription chat send “new Codex Ideas | Plan a launch”.",
+        ...recent,
+        "Reply in an existing thread or send “conversations” to find a chat.",
+      ].join("\n"),
+    );
+  }
   if (memoryControl(db, m, true)) return;
   if (
     /^(?:build|implement|have) .+\b(?:claude|codex)\b.+\b(?:codex|claude)\b.+review\b/i.test(text)

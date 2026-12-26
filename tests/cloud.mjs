@@ -159,6 +159,11 @@ try {
     assert.deepEqual((await (await exchange(packet)).json()).commands, []);
   await waitFor(() => posts.some((x) => x.text.includes("native response")));
   const remote = posts.find((x) => x.text.includes("native response"));
+  await send("home");
+  await waitFor(() =>
+    posts.some((x) => x.text.includes("Last Mac contact") && x.text.includes("Trip")),
+  );
+  assert.equal(calls.length, 4);
   await sleep(150);
   await send("What else?", { thread_ts: remote.ts });
   await send("continue Trip | Make a list");

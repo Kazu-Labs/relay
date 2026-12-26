@@ -89,6 +89,36 @@ const chatRows = (rows) =>
       ),
     )
     .join("") || "<p>No matches.</p>";
+function reachability(d) {
+  if (d.demo) return "";
+  const cloud = d.selected === "cloud";
+  const sleeping = cloud
+    ? "Cloud-assisted mode can queue Mac work during sleep. Send “mac queue” in Slack to verify the Worker."
+    : d.selected === "awake"
+      ? "Idle sleep prevention is on while listening. Keep the lid open and stay online."
+      : "Slack delivery stops during system sleep.";
+  const fix = d.revoked
+    ? "Profile revoked. Set up a fresh private profile."
+    : d.locked
+      ? "Dispatch is locked. Inspect work in Safety before unlocking."
+      : !d.slackSaved && !cloud
+        ? "Connect your Slack app in Setup."
+        : !d.alive
+          ? "Start the listener in Setup."
+          : d.link !== "connected"
+            ? "Check your internet connection. If this persists, stop the listener, verify settings and restart."
+            : !d.paired
+              ? "Pair your private Slack DM in Setup."
+              : d.unknown
+                ? "Check Activity and saved replies before retrying an uncertain delivery."
+                : "";
+  const title = fix ? "Check connection" : cloud ? "Mac worker connected" : "Slack connected";
+  return box(
+    title,
+    `<p>${escapeText(fix || sleeping)}</p>${fix ? act(d.locked ? "Open Safety" : "Open Setup", "nav", d.locked ? "Safety" : "Setup", "link") : cloud ? "" : "<small>Open Relay → Home in Slack or send <b>home</b> in Messages.</small>"}`,
+  );
+}
+
 function setup() {
   const cloud = data.selected === "cloud";
   return (
@@ -113,7 +143,7 @@ function setup() {
     ) +
     box(
       "3. Set optional API access",
-      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details><div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
+      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
     ) +
     "</form>" +
     box(
@@ -122,7 +152,7 @@ function setup() {
     ) +
     box(
       "5. Start and verify",
-      `<div class="line">${act(data.alive ? "Stop listener" : "Start listener", data.alive ? "stop" : "start", "", "primary")}${!cloud && !data.paired ? act("Generate pairing code", "pair") : ""}</div><p>After pairing, DM <b>new Codex First | Say hello</b> to test the subscription connection. This consumes allowance.</p>`,
+      `<div class="line">${act(data.alive ? "Stop listener" : "Start listener", data.alive ? "stop" : "start", "", "primary")}${!cloud && !data.paired ? act("Generate pairing code", "pair") : ""}</div><p>${cloud ? "Send <b>mac queue</b> in Slack to check the Worker." : "After pairing, send <b>home</b> to see your workspace without using model allowance."}</p>`,
     )
   );
 }
@@ -248,7 +278,7 @@ function render() {
     : "";
   const pages = {
     Overview: () =>
-      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${box("Needs your attention", taskRows(pending.slice(0, 4)), "Tasks")}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
+      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${box("Needs your attention", taskRows(pending.slice(0, 4)), "Tasks")}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${reachability(d)}${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
     Tasks: () =>
       heading(
         "Tasks",
@@ -264,7 +294,7 @@ function render() {
     Chats: () =>
       `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
-      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<button class="primary">Add read-only</button>`)}</form>`,
+      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Add read-only</button></div>`)}</form>`,
     Memory: memoryPage,
     Workflows: workflowsPage,
     Activity: () =>
@@ -319,6 +349,21 @@ async function refresh(force = true) {
 }
 async function click(b) {
   const { action: a, id } = b.dataset;
+  if (a === "chooseFolder") {
+    const project = $("#project");
+    b.disabled = true;
+    try {
+      const path = await api(a);
+      if (path && project.isConnected) {
+        project.elements.path.value = path;
+        project.elements.namedItem("name").value ||= path.split("/").at(-1).slice(0, 60);
+        project.elements.namedItem("name").focus();
+      }
+    } finally {
+      b.disabled = false;
+    }
+    return;
+  }
   if (a === "guide") return wizard();
   if (a === "tour") return location.assign("/tour/");
   if (a === "nav") {
@@ -407,7 +452,11 @@ document.addEventListener("submit", async (e) => {
     return;
   }
   try {
-    toast(await api(e.target.id, Object.fromEntries(new FormData(e.target))));
+    const fields = Object.fromEntries(form);
+    if (e.target.id === "settings") {
+      const { selected, ...values } = fields;
+      toast(await api("settings", { selected, values }));
+    } else toast(await api(e.target.id, fields));
     await refresh();
   } catch (err) {
     toast(err.message);

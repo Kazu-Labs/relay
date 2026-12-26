@@ -4,7 +4,7 @@ display_information:
   background_color: "#153D36"
 features:
   app_home:
-    home_tab_enabled: false
+    home_tab_enabled: true
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
   bot_user:
@@ -19,6 +19,7 @@ settings:
   event_subscriptions:
     bot_events:
       - message.im
+      - app_home_opened
   interactivity:
     is_enabled: true
   socket_mode_enabled: true

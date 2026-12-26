@@ -1,8 +1,9 @@
 import { App, LogLevel, SocketModeReceiver } from "@slack/bolt";
 import { day } from "./auth.js";
 import { briefing } from "./history.js";
-import { current } from "./state.js";
-import { errorText, key, type Owner, type Ref, type Store } from "./store.js";
+import { bindHome, chatChoices, decisionButtons, homeBlocks } from "./home.js";
+import { current, describe } from "./state.js";
+import { errorText, key, type Owner, type Ref, type Store, ref as tRef } from "./store.js";
 import { voice } from "./voice.js";
 export function dm(
   db: Store,
@@ -56,6 +57,7 @@ export function slack(db: Store) {
     logLevel: LogLevel.ERROR,
     clientOptions: { retryConfig: { retries: 0 }, rejectRateLimitedCalls: true, timeout: 15000 },
   });
+  bindHome(app, db);
   app.event("message", async ({ body, event }) => {
     if (event.subtype === "file_share") {
       await voice(db, body.team_id, body.event_id, event);
@@ -77,17 +79,15 @@ export function slack(db: Store) {
     const r = db.meta<Ref>(`click:${body.message.ts}:${action.value}`);
     if (!r || key(r) !== action.value) return;
     const text = action.action_id.slice(6);
+    const live = current(db, r);
+    const decision = db.get("decision", key(r));
     if (
-      ![
-        "approve",
-        "reject",
-        "accept",
-        "details",
-        "changes",
-        "pause",
-        "resume",
-        "screenshot",
-      ].includes(text)
+      !live ||
+      !decision ||
+      decision.closed ||
+      decision.expires <= Date.now() ||
+      decision.session !== live.session ||
+      !decisionButtons(db, live, decision.options).some((b) => b.action_id === action.action_id)
     )
       return;
     db.receive(
@@ -121,6 +121,39 @@ export function clock(now: number) {
 }
 export function digest(db: Store, now: number) {
   const { time, quiet } = clock(now);
+  if (
+    !quiet &&
+    !db.meta("halt") &&
+    !db.meta("mute-nudges") &&
+    now >= Number(db.meta("next-nudge") ?? 0)
+  ) {
+    db.tx(() => {
+      db.put("meta", "next-nudge", now + 60000);
+      for (const t of db.all("task")) {
+        if (t.reviewOf || db.get("project", t.project)?.paused || db.meta(`nudge:${key(t)}`))
+          continue;
+        const stalled = t.state === "queued" && now - t.updated >= 30 * 60000;
+        const decision = db.get("decision", key(t));
+        if (
+          !stalled &&
+          (!decision || decision.closed || decision.expires <= now || now - t.updated < 4 * 3600000)
+        )
+          continue;
+        if (db.all("notice").some((n) => n.ref && key(n.ref) === key(t) && n.status !== "sent"))
+          continue;
+        db.notify(
+          (stalled
+            ? "Still queued after 30 minutes. Check running work and provider access."
+            : "Still needs your attention.") +
+            "\n" +
+            describe(t),
+          { ref: tRef(t), routine: true },
+        );
+        db.put("meta", `nudge:${key(t)}`, true);
+        break;
+      }
+    });
+  }
   for (const [label, at] of [
     ["Morning", process.env.RELAY_MORNING ?? "09:00"],
     ["Evening", process.env.RELAY_EVENING ?? "18:00"],
@@ -186,26 +219,21 @@ export async function flush(db: Store, app: App) {
     ];
     const blocks = group.flatMap((item) => {
       const decision = item.ref && db.get("decision", key(item.ref));
+      const live = item.ref && current(db, item.ref);
       const buttons =
-        decision && !decision.closed && decision.expires > now ? decision.options : [];
+        live && decision && !decision.closed && decision.expires > now
+          ? decisionButtons(db, live, decision.options)
+          : [];
       return [
-        { type: "section" as const, text: { type: "plain_text" as const, text: item.text } },
-        ...(buttons.length
-          ? [
-              {
-                type: "actions" as const,
-                elements: buttons.map((b) => ({
-                  type: "button" as const,
-                  action_id: `relay_${b}`,
-                  text: {
-                    type: "plain_text" as const,
-                    text: b === "changes" ? "Request changes" : b[0].toUpperCase() + b.slice(1),
-                  },
-                  value: key(item.ref!),
-                })),
-              },
-            ]
-          : []),
+        {
+          type: "section" as const,
+          text: {
+            type: "plain_text" as const,
+            text: item.choices ? "Choose a conversation" : item.text,
+          },
+        },
+        ...(item.choices ? chatChoices(db, item.choices) : []),
+        ...(buttons.length ? [{ type: "actions" as const, elements: buttons }] : []),
       ];
     });
     db.tx(() => {
@@ -227,7 +255,7 @@ export async function flush(db: Store, app: App) {
           text: "Relay · private update",
           unfurl_links: false,
           unfurl_media: false,
-          blocks,
+          blocks: n.hub === undefined ? blocks : homeBlocks(db, n.hub),
         });
         if (!res.ts) throw Error("Missing timestamp");
         n.ts = res.ts;

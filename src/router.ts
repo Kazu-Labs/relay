@@ -1,8 +1,8 @@
 import { Capacity, day, mode, Unavailable, usage } from "./auth.js";
-import { type Part, propose, readOnly } from "./chief.js";
+import { completionRequest, type Part, propose, readOnly } from "./chief.js";
 import { chatHelp, routeChat } from "./conversations.js";
 import { externalControl } from "./extensions.js";
-import { flowControl, make, reviewed } from "./flows.js";
+import { collaborate, flowControl, make, reviewed } from "./flows.js";
 import { briefing, historyControl } from "./history.js";
 import { insights } from "./insights.js";
 import { metrics, privacy } from "./intelligence.js";
@@ -120,7 +120,47 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     )
   )
     return reply(status(db));
+  if (completionRequest.test(s)) {
+    const active = db.all("task").filter((t) => ["running", "queued"].includes(t.state));
+    const t = bound ? current(db, bound) : active.length === 1 ? active[0] : undefined;
+    if (bound && !t) return reply("This update is out of date. Send “home” for the latest.");
+    if (t && !active.some((x) => x.id === t.id)) return reply(details(t), t);
+    if (!active.length)
+      return reply("No running or queued tasks. Send “home” to see what needs you.");
+    return reply(
+      t
+        ? `I’ll DM you when ${t.project} · ${t.id} finishes or needs input.`
+        : `I’ll send a separate update for each of the ${active.length} active tasks when it finishes or needs input.`,
+    );
+  }
   if (!s) return reply("Empty instruction.");
+  if (/^(?:get |ask for )?(?:a )?second opinion[?.!]*$/i.test(s)) {
+    const open = db
+      .all("task")
+      .filter(
+        (t) =>
+          t.state === "review" &&
+          t.write &&
+          !t.reviewer &&
+          !t.reviewOf &&
+          !t.automation &&
+          t.files.length,
+      );
+    const t = bound
+      ? open.find((x) => key(x) === key(bound))
+      : open.length === 1
+        ? open[0]
+        : undefined;
+    if (!t)
+      return reply(
+        "Open one completed change in Home and choose Second opinion. Only an eligible standalone patch can be shared.",
+      );
+    return reply(
+      "Review the change, then confirm Second opinion to share it with the other subscription agent.\n" +
+        details(t),
+      t,
+    );
+  }
   if (part.action === "clarify" && !/^(?:pause|resume|prioritize)\b/i.test(s))
     return reply("Please specify the project, task and intended action.");
   if (/^(?:approve|retry|reassign|waive)\b/i.test(s) && m.text.trim() !== s)
@@ -331,7 +371,7 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
   if (t.state === "capacity")
     return reply(`Wait for capacity, resume by ID or reassign ${t.id} to another agent.`);
   if (/^changes$/i.test(s))
-    return reply(`What should change for ${t.id}? Include its ID in your reply.`, t);
+    return reply(`Reply in this thread with your instructions for ${t.id}.`, t);
   if (
     /^(accept|looks good|keep it|yes)(?:[,.! ]*(?:go ahead|R-[a-f0-9]{8}))?[.! ]*$/i.test(s) &&
     t.state === "review"
@@ -376,6 +416,96 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
   queue(db, t);
   return show(t);
 }
+
+function shareVisuals(db: Store, id: string) {
+  const t = db.get("task", id.split(":")[0]);
+  const proof = t?.evidence.find((e) => e.artifact);
+  if (
+    !t ||
+    !proof ||
+    t.state !== "review" ||
+    key(t) !== id ||
+    !db.meta("owner") ||
+    db.meta(`visuals:${id}`) ||
+    process.env.RELAY_SLACK_SCREENSHOTS !== "1"
+  )
+    return db.notify("Use a current, unshared review with local Slack uploads enabled.");
+  for (const [kind, path] of Object.entries({
+    before: proof.before,
+    after: proof.artifact,
+    recording: proof.video,
+  }))
+    if (path)
+      db.notify(`${t.id}-r${t.revision}-${kind}.${kind === "recording" ? "mp4" : "png"}`, {
+        upload: path,
+        ref: ref(t),
+      });
+  db.put("meta", `visuals:${id}`, true);
+}
+// New shortcuts use the exact decision from the clicked message. Never infer consent from text.
+function shortcut(db: Store, m: Message, demo: boolean) {
+  if (!m.ref || !["later", "visuals", "opinion", "switch"].includes(m.text)) return false;
+  const t = current(db, m.ref);
+  const d = db.get("decision", key(m.ref));
+  if (
+    !t ||
+    !d ||
+    d.closed ||
+    d.session !== t.session ||
+    d.expires <= Date.now() ||
+    !Number.isFinite(m.received) ||
+    m.received < t.updated
+  ) {
+    db.notify("That decision is no longer current. Refresh Home.");
+    return true;
+  }
+  const p = db.get("project", t.project);
+  const other = t.agent === "claude" ? "codex" : "claude";
+  if (m.text === "later") {
+    const receipt = `later:${key(t)}`;
+    if (d.expires <= Date.now() + 3600000)
+      db.notify("This decision expires within the hour. Review it now.");
+    else if (Number(db.meta(receipt)) > Date.now()) db.notify("A reminder is already scheduled.");
+    else {
+      const due = Date.now() + 3600000;
+      db.put("meta", receipt, due);
+      db.put("meta", `nudge:${key(t)}`, true);
+      db.notify(`Reminder · ${describe(t)}`, { routine: true, ref: ref(t), due });
+      db.notify("I’ll remind you in an hour if this still needs you. Quiet hours apply.");
+    }
+  } else if (m.text === "visuals") shareVisuals(db, key(t));
+  else if (
+    !p ||
+    p.paused ||
+    (t.write && !p.writes) ||
+    t.reviewer ||
+    t.reviewOf ||
+    t.automation ||
+    t.mode !== "subscription" ||
+    mode(t.agent) !== "subscription" ||
+    mode(other) !== "subscription"
+  ) {
+    db.notify("Check project access and both subscription logins. No provider changed.");
+  } else if (m.text === "switch" && t.state === "capacity") {
+    const next = make(db, p, { text: t.brief.join("\n"), criteria: t.criteria }, other, t.write);
+    move(db, t, "canceled");
+    db.notify(describe(next), { ref: ref(next) });
+  } else if (
+    m.text === "opinion" &&
+    t.state === "review" &&
+    t.write &&
+    t.files.length &&
+    !t.evidence.some((e) => e.verdict === "failed")
+  ) {
+    if (!demo) reviewedPatch(t);
+    t.reviewer = other;
+    move(db, t, "review");
+    collaborate(db, t, demo);
+  } else db.notify("This option no longer applies. Refresh Home.");
+  db.log("shortcut", t.id, { action: m.text, decision: key(m.ref) });
+  return true;
+}
+
 export async function handle(db: Store, m: Message, demo = false) {
   if (db.meta(`done:${m.id}`)) return;
   if (
@@ -386,6 +516,24 @@ export async function handle(db: Store, m: Message, demo = false) {
     })
   )
     return;
+  if (m.ref) {
+    try {
+      if (
+        db.tx(() => {
+          if (!shortcut(db, m, demo)) return false;
+          db.put("meta", `done:${m.id}`, true);
+          return true;
+        })
+      )
+        return;
+    } catch (e) {
+      db.tx(() => {
+        db.notify(errorText(e));
+        db.put("meta", `done:${m.id}`, true);
+      });
+      return;
+    }
+  }
   if (await externalControl(db, m, demo)) return;
   const follow = /^continue\s+(R-[a-f0-9]{8})\s*\|\s*([\s\S]+)$/i.exec(m.text.trim());
   if (
@@ -399,6 +547,16 @@ export async function handle(db: Store, m: Message, demo = false) {
             return true;
           }
           const text = m.text.trim();
+          if (
+            /^(?:home|menu|open relay|show (?:me )?(?:my )?(?:workspace|projects|dashboard)|new (?:chat|task)|start a (?:chat|task)|what (?:needs my attention|should i do next)(?: today)?|show me (?:everything )?(?:i.m waiting on|waiting for me))[?.!]*$/i.test(
+              text,
+            )
+          ) {
+            if (db.meta("owner")) db.notify("Relay workspace", { hub: 0 });
+            else db.notify(`Relay workspace\n${briefing(db)}`);
+            db.put("meta", `done:${m.id}`, true);
+            return true;
+          }
           const voice = /^voice (codex|claude-code) ([a-f0-9]{12})$/.exec(text);
           if (/^voice\b/i.test(text)) {
             const ticket = `voice:${voice?.[2]}`;
@@ -412,31 +570,7 @@ export async function handle(db: Store, m: Message, demo = false) {
           }
           const visual = /^visuals (R-[a-f0-9]{8}:\d+:\d+)$/.exec(text);
           if (visual) {
-            const t = db.get("task", visual[1].split(":")[0]);
-            const proof = t?.evidence.find((e) => e.artifact);
-            if (
-              !t ||
-              !proof ||
-              t.state !== "review" ||
-              key(t) !== visual[1] ||
-              !db.meta("owner") ||
-              db.meta(`visuals:${visual[1]}`) ||
-              process.env.RELAY_SLACK_SCREENSHOTS !== "1"
-            )
-              db.notify("Use a current, unshared review with local Slack uploads enabled.");
-            else {
-              for (const [kind, path] of Object.entries({
-                before: proof.before,
-                after: proof.artifact,
-                recording: proof.video,
-              }))
-                if (path)
-                  db.notify(
-                    `${t.id}-r${t.revision}-${kind}.${kind === "recording" ? "mp4" : "png"}`,
-                    { upload: path, ref: ref(t) },
-                  );
-              db.put("meta", `visuals:${visual[1]}`, true);
-            }
+            shareVisuals(db, visual[1]);
             db.put("meta", `done:${m.id}`, true);
             return true;
           }

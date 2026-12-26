@@ -360,3 +360,23 @@ export function manifest() {
   const yaml = readFileSync(join(base, "slack-manifest.yaml"), "utf8");
   return { yaml, json: JSON.stringify(parse(yaml)) };
 }
+
+// Finder returns a path to review in the dashboard. Opening the picker grants no access.
+export async function chooseFolder(signal: AbortSignal) {
+  if (process.platform !== "darwin") throw Error("Enter a local Git folder path.");
+  const script = `try
+    return POSIX path of (choose folder with prompt "Choose the root of a trusted Git project")
+  on error number -128
+    return ""
+  end try`;
+  const { stdout } = await exec("/usr/bin/osascript", ["-e", script], {
+    env: localEnv(),
+    timeout: 120000,
+    signal,
+  });
+  const path = stdout.replace(/\n$/, "").replace(/\/$/, "");
+  if (!path) return "";
+  if (!path.startsWith("/") || /[\r\n]/.test(path))
+    throw Error("Choose a folder without newlines in its path.");
+  return path;
+}

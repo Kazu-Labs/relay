@@ -81,8 +81,8 @@ export function guide(api, initial, esc, exit) {
       "Relay checks the login type before every task. Disable extra usage and automatic purchases in your provider settings to avoid overages.",
     ) +
     footer(
-      verified(0) && verified(1)
-        ? next("Connect Slack →")
+      verified(0) || verified(1)
+        ? next(verified(0) && verified(1) ? "Connect Slack →" : "Continue with one agent →")
         : button("Check logins", "verify", "w-next"),
     );
   function slack() {
@@ -124,7 +124,9 @@ export function guide(api, initial, esc, exit) {
       ) +
       row("dm", esc(team || "Slack workspace"), "Socket Mode", ready("Connected")) +
       (info.paired
-        ? note("Your private DM is paired. Send usage there to check both subscriptions.")
+        ? note(
+            "Open Relay → Home in Slack, or send home in Messages. Opening your workspace uses no model allowance.",
+          )
         : code
           ? `<div class="w-code"><code>${esc(code)}</code>${button("Copy code", "copy")}</div><p>Send the code alone within 10 minutes. Waiting for your DM…</p>${button("Get a new code", "pair", "w-text")}`
           : note(
@@ -142,6 +144,17 @@ export function guide(api, initial, esc, exit) {
   }
   function sandbox() {
     if (!info.paired || !connected()) return slack();
+    if (!verified(0) || !verified(1))
+      return (
+        title(
+          "Your Slack DM is ready",
+          "Choose New chat in Relay’s Slack Home or send home in Messages. You can add the other agent later.",
+        ) +
+        note(
+          "Two-agent tasks require both subscriptions. Finish now to use chat or return to Subscriptions to check logins.",
+        ) +
+        footer(button("Check subscriptions", "verify") + next("Finish with chat", "finish"))
+      );
     if (info.practice && checks.runner && checks.git)
       return (
         title(
@@ -152,7 +165,7 @@ export function guide(api, initial, esc, exit) {
         row("claude", "Claude Code", "Fixes the button in an isolated copy") +
         row("codex", "Codex", "Reviews the patch after Node and Chromium pass") +
         note(
-          "Use the exact approval command from Slack. Check both reports and the diff before accepting. Nothing merges automatically.",
+          "Tap Approve in Slack after reading the plan. Check both reports and the diff before accepting. Nothing merges automatically.",
         ) +
         footer(button("Copy task", "task") + next("Finish setup", "finish"))
       );
@@ -274,7 +287,7 @@ export function guide(api, initial, esc, exit) {
       if (info.paired) code = "";
       paint();
       if (a === "verify" && (!verified(0) || !verified(1)))
-        status("Sign in to both services to continue.");
+        status("One login is enough to chat. Sign in to both for two-agent work.");
       if (waiting && connected()) waiting = 0;
       if (waiting && Date.now() - waiting > 25000 && !info.alive) {
         waiting = 0;

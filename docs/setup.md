@@ -29,11 +29,15 @@ Install Docker Desktop and start it with a local Unix socket. From the checkout 
 
 1. At [Slack apps](https://api.slack.com/apps), choose **Create New App → From a manifest**, select your workspace, select YAML and paste [slack-manifest.yaml](../slack-manifest.yaml). Review and create.
 2. In **Basic Information → App-Level Tokens**, generate one app token with **connections:write**. Save it as SLACK_APP_TOKEN (xapp-).
-3. Confirm **Socket Mode**, **Interactivity** and the writable **App Home → Messages Tab** are enabled. Subscribe to the bot event **message.im**. The manifest uses **im:history** for DMs and **chat:write** to send and update reports. No public webhook or user token is required.
+3. Confirm **Socket Mode**, **Interactivity**, **App Home → Home Tab** and the writable **Messages Tab** are enabled. Subscribe to the bot events **message.im** and **app_home_opened**. The manifest uses **im:history** for DMs and **chat:write** to send and update reports. No public webhook or user token is required.
 4. Under **OAuth & Permissions** install the app to that workspace. Save the bot token as SLACK_BOT_TOKEN (xoxb-). Optional private uploads need **files:write** and reinstallation. Share only a reviewed image or clip with `relay task share TASK_ID /absolute/path/clip.mp4`. Delivery uses the paired channel.
 5. Put the two Slack tokens and, optionally, RELAY_OPENAI_API_KEY in ~/.relay/.env, or configure Keychain below. Use a dedicated OpenAI project key with Responses access and your chosen billing account. An API call can cost money even with a ChatGPT subscription. Available credits are handled by OpenAI. Without a Chief key only deterministic routing and local reviews are available.
 6. Run `relay doctor`. Register the root of each trusted repository with at least one commit and a checked-out local branch. Run `relay project add Example "$HOME/Code/example" --agent codex --seconds 600`. Add `--write` for approval-gated shell writes and `--test "node --test"` for an independent Node test run. Add `--manager` only for one bounded subscription correction on a failed local check. Default operation is Assistant.
 7. Run `relay start`. From another terminal run `relay pair`. DM the one-time code within ten minutes. Check for the pairing confirmation. The first valid code binds one workspace, owner and DM. Other users, channels, bot messages and edits are ignored. Never post the code publicly.
+
+### Upgrade an existing Slack app
+
+Stop the old listener before starting the updated build with the same profile. Send `home` in your paired DM to try the controls with Interactivity enabled. To add the Home tab, open your app at [Slack apps](https://api.slack.com/apps), enable **App Home → Home Tab** and add **app_home_opened** under **Event Subscriptions → Subscribe to bot events**. Keep **message.im**, save and reopen Home. These changes need no additional bot scopes. Keep cloud-assisted apps on their separate manifest.
 
 ### Secret storage
 

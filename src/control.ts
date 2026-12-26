@@ -13,6 +13,7 @@ import { listMemory, removeMemory } from "./memory.js";
 import { cloudTransport, initMode, modes } from "./modes.js";
 import {
   buildRunner,
+  chooseFolder,
   clientsReady,
   dockerReady,
   installClients,
@@ -139,6 +140,11 @@ export function snapshot(db: Store, demo = false) {
     personal: personal(),
     slackSaved: !!(process.env.SLACK_APP_TOKEN && process.env.SLACK_BOT_TOKEN),
     practice: !!db.meta("practice"),
+    quiet: {
+      from: env.RELAY_QUIET_FROM || process.env.RELAY_QUIET_FROM || "21:00",
+      until: env.RELAY_QUIET_UNTIL || process.env.RELAY_QUIET_UNTIL || "08:00",
+      zone: env.RELAY_TZ || process.env.RELAY_TZ || "Asia/Tokyo",
+    },
   };
 }
 export function revoke(db: Store) {
@@ -149,6 +155,10 @@ export function revoke(db: Store) {
   db.log("revoked", "system");
 }
 const fields = z.enum([
+  "RELAY_QUIET_FROM",
+  "RELAY_QUIET_UNTIL",
+  "RELAY_MORNING",
+  "RELAY_EVENING",
   "SLACK_APP_TOKEN",
   "SLACK_BOT_TOKEN",
   "RELAY_MODEL",
@@ -203,6 +213,11 @@ function settings(db: Store, input: unknown) {
   for (const [name, raw] of Object.entries(values)) {
     const value = raw.trim();
     if (!value) continue;
+    if (
+      ["RELAY_QUIET_FROM", "RELAY_QUIET_UNTIL", "RELAY_MORNING", "RELAY_EVENING"].includes(name) &&
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+    )
+      throw Error("Use a valid 24-hour time.");
     if (name === "RELAY_RATES") {
       let rates: Record<string, [number, number]>;
       try {
@@ -451,6 +466,7 @@ async function operation(
         return true;
     }
   }
+  if (action === "chooseFolder") return chooseFolder(signal);
   if (action === "project") {
     const { name, path } = z
       .object({ name: z.string().min(1).max(60), path: z.string().startsWith("/") })

@@ -387,3 +387,17 @@ it("blocks links, hidden files and silent overwrites from a staged terminal", as
     stage.close();
   }
 });
+
+it("answers everyday status requests without starting new work or spending API credits", async () => {
+  await ask("Ask Codex to review Alpha");
+  db.put("meta", "owner", owner);
+  await ask("What needs my attention today?");
+  expect(db.all("notice").at(-1)?.hub).toBe(0);
+  await ask("Remind me when it's ready");
+  expect(last()).toContain(first().id);
+  await run();
+  expect(first().state).toBe("review");
+  expect(tasks()).toHaveLength(1);
+  expect(db.all("command")).toHaveLength(1);
+  expect(db.all("turn")).toHaveLength(0);
+});

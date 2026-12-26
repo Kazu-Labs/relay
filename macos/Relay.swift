@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 struct Installation: Decodable {
     let node: String
@@ -76,6 +77,10 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
         _ = add("Start on this Mac · Keep awake", #selector(awake), enabled: child == nil)
         _ = add("Start cloud-assisted worker", #selector(cloud), enabled: child == nil)
         _ = add("Stop local process", #selector(stop), enabled: child != nil && !stopping)
+        if #available(macOS 13.0, *) {
+            let login = add("Open Relay at login", #selector(toggleLogin))
+            login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        }
         let resume = add("Resume last mode on open", #selector(toggleResume))
         resume.state = defaults.bool(forKey: "resumeOnOpen") ? .on : .off
         menu.addItem(.separator())
@@ -186,6 +191,19 @@ final class RelayMenu: NSObject, NSApplicationDelegate {
     @objc private func awake() { start("awake") }
     @objc private func cloud() { start("cloud") }
     @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func toggleLogin() {
+        guard #available(macOS 13.0, *) else { return }
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() }
+            else if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            else {
+                try service.register()
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } catch { alert("Check System Settings → General → Login Items and make sure Relay is installed in Applications.") }
+        refresh()
+    }
     @objc private func toggleResume() {
         defaults.set(!defaults.bool(forKey: "resumeOnOpen"), forKey: "resumeOnOpen")
         refresh()

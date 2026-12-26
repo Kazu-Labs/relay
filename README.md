@@ -8,6 +8,16 @@
 
 ![Relay DM showing project updates for Atlas and Folio alongside recent Codex and Claude Code chats](docs/media/guided-demo.png)
 
+### From your phone
+
+After pairing, send **home** in your Slack DM or open **Apps → Relay → Home**. The local listener shows decisions first, followed by other work, recent chats and projects.
+
+- **New chat** starts a Codex or Claude Code conversation without project access. Choose **Continue** to reopen one and reply in the thread. Try “Continue what we discussed yesterday” if you forgot its name.
+- **New task** starts with read-only access. To change code, choose **Propose changes** or add an independent reviewer. Read and approve the plan in Messages.
+- **View in DM** opens a task. You can request a second opinion on eligible patches, ask for a reminder or review the results. Ask “What needs my attention today?” to return.
+
+Opening Home and looking up chats use no model allowance. New forms use subscriptions only. The cloud-assisted `home` command shows a text summary and Mac queue status. See [Slack setup and upgrades](docs/setup.md#slack-socket-mode).
+
 ### Use Relay.app on a Mac
 
 The [Mac setup wizard](docs/mac-wizard.md) checks your clients, offers a private install, opens subscription sign-ins, connects Slack and prepares a practice task with Docker and Chromium. Fresh Mac app profiles have a $0 daily API budget. Developer previews require validation on real Macs before a signed release.
