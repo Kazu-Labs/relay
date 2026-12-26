@@ -29,6 +29,9 @@ export function git(cwd: string, ...args: string[]) {
     },
   ).trimEnd();
 }
+export function projectCommit(p: Project) {
+  return git(p.path, "rev-parse", "--verify", `refs/heads/${p.branch}`);
+}
 export function register(name: string, path: string, demo = false): Project {
   const id = name
     .toLowerCase()

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import type { z } from "zod";
+import { deliverable } from "./drafts.js";
 import { exchange, owner, type request, response } from "./mailbox.js";
 import { halt } from "./safety.js";
 import { redact, type Store } from "./store.js";
@@ -36,6 +37,7 @@ export async function syncMac(
   const outgoing = db
     .all("notice")
     .filter((x) => x.status === "pending" && !x.upload && x.due <= Date.now())
+    .filter((n) => deliverable(db, n))
     .slice(0, 20);
   const res = response.parse(
     await transport({

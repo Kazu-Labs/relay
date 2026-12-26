@@ -99,7 +99,8 @@ export class Worker {
           c.session !== t.session ||
           c.task !== t.id ||
           t.mode !== mode(t.agent) ||
-          (!!(t.reviewer || t.reviewOf || t.automation) && t.mode !== "subscription") ||
+          (!!(t.reviewer || t.reviewOf || t.automation || t.draftBase) &&
+            t.mode !== "subscription") ||
           (t.reviewer && mode(t.reviewer) !== "subscription") ||
           (t.reviewOf && t.write) ||
           (t.write && !p.writes) ||
@@ -164,7 +165,7 @@ export class Worker {
       if (!this.demo) {
         const writer = reviewSource(db, t);
         const fresh = !t.base;
-        isolate(p, t, writer?.base);
+        isolate(p, t, writer?.base ?? t.draftBase);
         if (writer && t.reviewOf) {
           if (fresh) applyRevision(t, reviewedPatch(writer), t.reviewOf.hash, writer.files);
           if (fingerprint(patch(t)) !== t.reviewOf.hash) throw Error("Review snapshot changed");
@@ -314,7 +315,15 @@ export class Worker {
         db.put("task", t.id, t);
       });
       let review = "";
-      if (!this.demo && !t.question && !notes && !t.reviewOf && !t.reviewer && !t.automation)
+      if (
+        !this.demo &&
+        !t.question &&
+        !notes &&
+        !t.reviewOf &&
+        !t.reviewer &&
+        !t.automation &&
+        !t.draftBase
+      )
         try {
           review = await evaluate(db, t, t.report);
         } catch {

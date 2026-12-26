@@ -194,7 +194,7 @@ function workflowsPage() {
     ) +
     box(
       "Plan an independent review",
-      `<form id="compose"><div class="fields"><label>Project<select name="project">${projectChoices()}</select></label><label>Writer → reviewer<select name="pair"><option value="claude then codex">Claude Code → Codex</option><option value="codex then claude">Codex → Claude Code</option></select></label></div>${field("brief", "Task", "Describe the change and expected behavior")}<button class="primary">Preview DM command</button></form>`,
+      `<form id="compose"><div class="fields"><label>Project<select name="project">${projectChoices()}</select></label><label>Writer → reviewer<select name="pair"><option value="claude then codex">Claude Code → Codex</option><option value="codex then claude">Codex → Claude Code</option></select></label></div>${field("brief", "Task", "Describe the change and expected behavior")}<button class="primary">${!data.demo && data.paired ? "Prepare Slack draft" : "Preview DM command"}</button></form>`,
     ) +
     box("Linked tasks", taskRows(data.tasks.filter((t) => t.reviewer || t.reviewOf))) +
     box(
@@ -297,7 +297,7 @@ function render() {
     Chats: () =>
       `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
-      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : act("Checks", "checks", p.id) + act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
+      `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : (p.paused ? "" : act("Draft task", "draftTask", p.id, "primary")) + act("Checks", "checks", p.id) + act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
     Memory: memoryPage,
     Workflows: workflowsPage,
     Activity: () =>
@@ -348,6 +348,70 @@ async function refresh(force = true) {
   else {
     $("#connection").textContent = data.link;
     $("#connection").className = data.link === "connected" ? "online" : "";
+  }
+}
+async function draftTask(id, options = {}) {
+  let d;
+  try {
+    d = await api("prepareDraft", id);
+    if (options.head && (d.head !== options.head || String(d.updated) !== options.updated))
+      throw Error("Project changed. Reopen Checks.");
+    if (options.writer && (!d.writes || d.agents.length !== 2))
+      throw Error("Enable proposals and both subscription workers for a team task.");
+  } catch (err) {
+    if ($("dialog").open) {
+      const alert = document.createElement("p");
+      alert.setAttribute("role", "alert");
+      alert.textContent = err.message;
+      $("#saveChecks [role=alert]")?.remove();
+      $("#saveChecks")?.append(alert);
+      alert.scrollIntoView({ block: "nearest" });
+    } else toast(err.message);
+    return;
+  }
+  const agentName = (a) => (a === "claude" ? "Claude Code" : "Codex");
+  const prompt = options.prompt ?? "";
+  modal(`<h2>${escapeText(d.name)} · Task draft</h2>
+    <small>${escapeText(d.branch)} · ${escapeText(d.head.slice(0, 8))}</small>
+    <p>Send a draft to your paired Slack DM. You decide there whether to start.</p>
+    <form id="sendDraft">
+    ${["request", "project", "updated", "head", "epoch", "recipient"].map((k) => `<input type="hidden" name="${k}" value="${escapeText(d[k])}">`).join("")}
+    <label>Task<textarea name="prompt" maxlength="1000" required rows="4" placeholder="What should the agent do?">${escapeText(prompt)}</textarea></label>
+    <div class="fields">
+    <label>Subscription<select name="agent">${d.agents.map((a) => `<option value="${a.agent}" ${options.writer === a.agent ? "selected" : ""}>${agentName(a.agent)}${a.limited ? " · At limit" : a.ready ? " · Verified" : " · Check login"}</option>`).join("")}</select></label>
+    <label>Access<select name="scope"><option value="inspect">Read only</option>${d.writes ? `<option value="write">Propose changes</option>${d.agents.length === 2 ? `<option value="team" ${options.writer ? "selected" : ""}>Changes + review</option>` : ""}` : ""}</select></label>
+    </div>
+    <small id="draftScope"></small>
+    <div class="draftFooter"><small>Slack receives the project name, short commit ID, task, agent and access. Expires in 10 minutes.</small>
+    <button class="primary">Send draft to Slack</button></div>
+    </form>`);
+  const editor = $("#sendDraft");
+  const explain = () => {
+    const name = editor.elements.agent.value;
+    const scope = editor.elements.scope.value;
+    $("#draftScope").textContent =
+      scope === "team"
+        ? `${agentName(name)} proposes changes. ${agentName(name === "codex" ? "claude" : "codex")} reviews the brief and filtered files after checks pass. Requires approval.`
+        : scope === "write"
+          ? "Changes require separate approval in Slack."
+          : `Starting in Slack lets ${agentName(name)} inspect the committed files without editing them.`;
+  };
+  editor.onchange = explain;
+  explain();
+  editor.elements.prompt.focus();
+}
+async function queueDraft(form, fields) {
+  const submit = form.querySelector("button");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    const result = await api("sendDraft", fields);
+    if (!form.isConnected || !$("dialog").open) return;
+    modal(`<h2>Draft queued for Slack</h2><p>${result.remote ? "Use the exact confirmation in the DM while your Mac is online." : "Open the DM to start or dismiss your draft."} Nothing has started.</p>
+      <small>Expires ${escapeText(when(result.expires))}</small>
+      <p><a class="openDraft" href="${escapeText(result.url)}" target="_blank" rel="noopener noreferrer">Open Slack DM ↗</a></p>`);
+  } finally {
+    submit.disabled = false;
   }
 }
 function checkEditor({ id, name, updated, branch, head, policy }) {
@@ -417,8 +481,28 @@ async function runChecks(editor, fields) {
   status.querySelector("button").onclick = cancel;
   status.scrollIntoView({ block: "nearest" });
   try {
-    const { checks, passed, head } = await api("tryChecks", fields, abort.signal);
+    const { checks, passed, head, saved } = await api("tryChecks", fields, abort.signal);
     status.innerHTML = `<h3>${passed} of ${checks.length} passed · ${escapeText(head.slice(0, 8))}</h3>${checks.map(checkResult).join("")}`;
+    if (saved) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "primary";
+      button.textContent = "Draft task";
+      status.append(button);
+      button.onclick = () =>
+        draftTask(fields.id, {
+          head,
+          updated: fields.updated,
+          prompt:
+            passed === checks.length
+              ? "Review the project and suggest the highest-impact improvement. Explain how to test it."
+              : "Investigate the project checks that did not pass. Explain the cause and suggest a fix.",
+        });
+    } else
+      status.insertAdjacentHTML(
+        "beforeend",
+        "<p>These settings are unsaved. Save checks to use them in future tasks.</p>",
+      );
   } catch (err) {
     status.textContent = abort.signal.aborted
       ? "Checks stopped. Your draft is unchanged."
@@ -455,6 +539,7 @@ async function click(b) {
     window.scrollTo(0, 0);
     return;
   }
+  if (a === "draftTask") return draftTask(id);
   if (a === "checks") return checkEditor(await api("readChecks", id));
   if (a === "context") {
     const p = data.projects.find((x) => x.id === id);
@@ -561,6 +646,11 @@ document.addEventListener("submit", async (e) => {
   if (formId === "compose") {
     if (!form.get("project") || !form.get("brief").trim())
       return toast("Choose a project and enter a task.");
+    if (!data.demo && data.paired)
+      return draftTask(form.get("project"), {
+        prompt: form.get("brief"),
+        writer: form.get("pair").split(" ")[0],
+      });
     const writer = data.projects.find((p) => p.id === form.get("project"));
     return modal(
       `<h2>Review before sending</h2><p>${writer.writes ? "The reviewer will receive the request and filtered project snapshot." : "Enable write proposals for this project first."} Copy this command into your main DM.</p><pre>team ${escapeText(writer.id)} ${escapeText(form.get("pair"))} | ${escapeText(form.get("brief"))}</pre>`,
@@ -583,6 +673,7 @@ document.addEventListener("submit", async (e) => {
   }
   try {
     const fields = Object.fromEntries(form);
+    if (formId === "sendDraft") return await queueDraft(e.target, fields);
     if (formId === "saveChecks") {
       if (e.target.querySelector("fieldset").disabled) return;
       fields.tests = form.getAll("tests");

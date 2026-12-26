@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { execution, imageId, independentChecks, runnerImage } from "./sandbox.js";
 import { redact, type Store, uid } from "./store.js";
-import { git, Stage } from "./workspace.js";
+import { git, projectCommit, Stage } from "./workspace.js";
 
 const config = z.object({
   id: z.string(),
@@ -23,9 +23,6 @@ function project(db: Store, id: string) {
     throw Error("Resume the project and unlock Relay first.");
   return p;
 }
-function commit(p: ReturnType<typeof project>) {
-  return git(p.path, "rev-parse", "--verify", `refs/heads/${p.branch}`);
-}
 function clean(v: unknown) {
   const s = JSON.stringify(v);
   if (redact(s) !== s || s.includes("[redacted]"))
@@ -35,13 +32,20 @@ export function readChecks(db: Store, input: unknown) {
   const p = project(db, z.string().parse(input));
   const policy = execution.parse(p.execution ?? {});
   clean(policy);
-  return { id: p.id, name: p.name, branch: p.branch, head: commit(p), updated: p.updated, policy };
+  return {
+    id: p.id,
+    name: p.name,
+    branch: p.branch,
+    head: projectCommit(p),
+    updated: p.updated,
+    policy,
+  };
 }
 function selected(db: Store, input: unknown) {
   const v = config.parse(input);
   clean(v);
   const p = project(db, v.id);
-  if (v.updated !== p.updated || commit(p) !== v.head)
+  if (v.updated !== p.updated || projectCommit(p) !== v.head)
     throw Error("The project or branch changed. Reopen Checks.");
   if (v.expect.trim()) {
     if (!v.server.trim()) throw Error("Enter a start command or clear the expected browser text.");
@@ -139,12 +143,15 @@ export async function tryChecks(db: Store, input: unknown, signal: AbortSignal) 
         combined,
       );
       combined.throwIfAborted();
-      if (stale() || commit(p) !== head)
+      if (stale() || projectCommit(p) !== head)
         throw Error("Project changed during the run. Reopen Checks and run again.");
       const passed = checks.filter((x) => x.verdict === "passed").length;
       db.log("checks-finish", p.id, { run, head, passed, total: checks.length });
       return {
         head,
+        saved:
+          JSON.stringify(execution.parse({ ...policy, visual: !!policy.visual })) ===
+          JSON.stringify(execution.parse({ ...p.execution, visual: !!p.execution?.visual })),
         passed,
         checks: checks.map(({ check, verdict, detail }) => ({ check, verdict, detail })),
       };

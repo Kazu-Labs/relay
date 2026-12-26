@@ -28,7 +28,14 @@ Choose **Checks** beside a project. Confirm the branch and commit, then click **
 
 **Stop** or close the window to cancel a run. Use **Save checks** to keep your changes for future tasks after open work is finished or canceled. Running a draft uses no subscription allowance, sends nothing to Slack and never approves a change.
 
-In Slack, choose **New task** beside the project and ask for a read-only review. Use **Allow proposals** on the Mac if you want changes. Relay will ask for approval in Slack.
+## Start a task from your Mac
+
+1. Start Relay and pair Slack. Choose **Projects → Draft task** beside your repository. You can also choose **Draft task** after running saved checks. Relay suggests a review when they pass or an investigation when they don't. The suggestion is local and editable.
+2. Review the commit and describe the outcome you want. Choose Codex or Claude Code. Start with **Read only**. For changes, enable **Allow proposals** on the project first. **Changes + review** makes the selected agent the writer and the other agent the reviewer.
+3. Choose **Send draft to Slack → Open Slack DM**. Slack receives the project name, short commit ID, request, agent and access level. Files, paths, check output and screenshots are excluded from the draft. Keep sensitive details out of the request.
+4. Within ten minutes, choose **Start read-only task** or **Dismiss**. For changes, choose **Request approval** and review the separate approval before any work starts. In cloud-assisted mode, use the exact `mac start draft` or `mac dismiss draft` command shown in the DM while the Mac is connected.
+
+Sending the draft uses no model calls. Starting uses your coding subscription. Stale drafts require a fresh preview. If delivery is uncertain, check the DM before sending another. You can also begin directly in Slack with **New task**.
 
 ## Make a project easy to find
 

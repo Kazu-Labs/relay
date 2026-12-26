@@ -2,6 +2,7 @@ import { Capacity, day, mode, Unavailable, usage } from "./auth.js";
 import { completionRequest, type Part, propose, readOnly } from "./chief.js";
 import { chatHelp, routeChat } from "./conversations.js";
 import { desk } from "./desk.js";
+import { remoteDraft } from "./drafts.js";
 import { externalControl } from "./extensions.js";
 import { collaborate, flowControl, make, reviewed } from "./flows.js";
 import { briefing, historyControl } from "./history.js";
@@ -543,6 +544,21 @@ export async function handle(db: Store, m: Message, demo = false) {
       });
       return;
     }
+  }
+  if (!m.ref && !m.thread && /^(start|dismiss) draft\b/i.test(m.text.trim())) {
+    try {
+      db.tx(() => {
+        if (db.meta(`done:${m.id}`) || db.meta("halt")) return;
+        remoteDraft(db, m.id, m.text.trim());
+        db.put("meta", `done:${m.id}`, true);
+      });
+    } catch (e) {
+      db.tx(() => {
+        db.notify(errorText(e));
+        db.put("meta", `done:${m.id}`, true);
+      });
+    }
+    return;
   }
   if (await externalControl(db, m, demo)) return;
   const follow = /^continue\s+(R-[a-f0-9]{8})\s*\|\s*([\s\S]+)$/i.exec(m.text.trim());

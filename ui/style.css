@@ -610,3 +610,27 @@ dialog #saveChecks { text-align: left; }
 dialog:has(#saveChecks) > form[method=dialog] { float: right; margin-left: 10px; }
 dialog:has(#saveChecks) h2 { overflow-wrap: anywhere; }
 #probeLabel { color: var(--dim); font-weight: 400; }
+dialog:has(#sendDraft) > form[method=dialog] { float: right; margin-left: 10px; }
+dialog:has(#sendDraft) h2 { overflow-wrap: anywhere; }
+dialog #sendDraft { text-align: left; }
+#sendDraft textarea {
+  display: block;
+  width: 100%;
+  margin: 6px 0 16px;
+  padding: 10px;
+  border: 1px solid #cedad2;
+  border-radius: 8px;
+  resize: vertical;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+#sendDraft .fields { grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)); }
+#sendDraft .draftFooter {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+#sendDraft [role=alert] { color: #8a3917; }
+.openDraft { color: #154435; font-weight: 600; }
+#saveChecks [role=status] > button { margin-top: 10px; }

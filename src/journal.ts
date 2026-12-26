@@ -58,6 +58,7 @@ export type Task = {
   executor?: "sandbox";
   dir: string;
   base?: string;
+  draftBase?: string;
   session?: string;
   mode?: string;
   turn?: string;
@@ -89,6 +90,18 @@ export type Notice = {
   digest?: string;
   recap?: string;
   projectCard?: string;
+  launch?: {
+    project: string;
+    updated: number;
+    head: string;
+    agent: Agent;
+    scope: "inspect" | "write" | "team";
+    prompt: string;
+    recipient: string;
+    expires: number;
+    epoch?: string;
+    closed?: string;
+  };
   taskDraft?: { project: string; prompt: string; expires: number; epoch?: string };
   projects?: string[];
   taskChoices?: string[];
@@ -206,7 +219,7 @@ export abstract class Journal {
       .all(id ?? null, id ?? null);
   }
   notify(text: string, options: Partial<Notice> = {}) {
-    const id = uid();
+    const id = options.id ?? uid();
     this.put("notice", id, {
       id,
       text: redact(text).slice(0, 2800),

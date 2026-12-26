@@ -20,7 +20,9 @@ Opening Home and looking up chats use no model allowance. New forms use subscrip
 
 ### A day with Relay
 
-In the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Open **Context** to give it a short alias such as *website*. Then try these messages in your paired Slack DM.
+In the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Choose [**Draft task**](docs/mac-wizard.md#start-a-task-from-your-mac) to send a preview to your Slack DM. Start a read-only task there, request approval for changes, or dismiss it.
+
+Open **Context** to give the project a short alias such as *website*. Then try these messages in your paired Slack DM.
 
 | Send | What happens |
 | --- | --- |

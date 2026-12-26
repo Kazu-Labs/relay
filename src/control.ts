@@ -16,6 +16,7 @@ import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
 import { clonePublic, discover, enroll } from "./discovery.js";
+import { prepareDraft, sendDraft } from "./drafts.js";
 import { bindGitHub } from "./github.js";
 import { briefing, forget, search, transcript } from "./history.js";
 import { metrics, privacy } from "./intelligence.js";
@@ -550,6 +551,8 @@ async function operation(
     );
     return "GitHub preferences saved. Each write still needs separate confirmation.";
   }
+  if (action === "prepareDraft") return prepareDraft(db, input);
+  if (action === "sendDraft") return sendDraft(db, input);
   if (action === "readChecks") return readChecks(db, input);
   if (action === "saveChecks") return saveChecks(db, input);
   if (action === "tryChecks") return tryChecks(db, input, signal);

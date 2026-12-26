@@ -1,5 +1,6 @@
 import { App, LogLevel, SocketModeReceiver } from "@slack/bolt";
 import { day } from "./auth.js";
+import { deliverable } from "./drafts.js";
 import { briefing } from "./history.js";
 import { bindHome, cards, chatChoices, decisionButtons, homeBlocks } from "./home.js";
 import { current, describe } from "./state.js";
@@ -178,7 +179,20 @@ export async function flush(db: Store, app: App) {
   const { quiet } = clock(now);
   const notices = db.all("notice");
   for (const n of notices) {
-    if (n.status === "sent" && n.ts && n.ref && !current(db, n.ref) && !n.retired) {
+    const closedDraft =
+      n.launch &&
+      (n.launch.closed ||
+        (n.launch.expires <= now || n.launch.epoch !== (db.meta("halt-epoch") ?? "")
+          ? "expired"
+          : undefined));
+    if (
+      n.status === "sent" &&
+      n.ts &&
+      !n.retired &&
+      (closedDraft || (n.ref && !current(db, n.ref)))
+    ) {
+      if (n.launch && n.launch.recipient !== `dm:${owner.team}:${owner.user}:${owner.channel}`)
+        continue;
       n.retired = true;
       db.put("notice", n.id, n);
       try {
@@ -187,7 +201,13 @@ export async function flush(db: Store, app: App) {
           ts: n.ts,
           text: "Earlier update",
           blocks: [
-            { type: "section", text: { type: "plain_text", text: `${n.text}\n· Superseded` } },
+            {
+              type: "section",
+              text: {
+                type: "plain_text",
+                text: closedDraft ? `Task draft · ${closedDraft}` : `${n.text}\n· Superseded`,
+              },
+            },
           ],
         });
       } catch {
@@ -196,6 +216,7 @@ export async function flush(db: Store, app: App) {
       continue;
     }
     if (n.status !== "pending" || n.due > now || (n.routine && quiet)) continue;
+    if (!deliverable(db, n)) continue;
     if ((n.routine || n.upload) && n.ref && !current(db, n.ref)) {
       db.put("notice", n.id, { ...n, status: "sent", retired: true });
       continue;

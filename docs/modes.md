@@ -121,6 +121,7 @@ Try stopping the Mac process and sending a new Codex request. Slack should confi
 
 - For cloud API chats send `new ChatGPT Draft | Write an intro`, `new Claude Ideas | Suggest titles` or `new Chief Priorities | Help plan the week`. The Chief here is a conversational advisor with no live Mac inspection or execution privileges.
 - Reply in a provider response thread or use `continue C-12345678 | message`. Cloud conversations and previously reported Mac chats appear in `conversations`. For existing Mac sessions use `mac conversations` then `mac continue C-12345678 | message`. Use the ID if titles overlap.
+- From **Projects → Draft task** on a connected Mac, send a preview to the paired Slack DM. Copy the exact `mac start draft` or `mac dismiss draft` command into the main DM. The Mac must receive it within ten minutes. A proposal still requires separate approval.
 - For real project tasks use `mac Ask Codex to review Pine`. Use explicit text approvals such as `mac approve R-12345678:1:1` with the actual revision and epoch. Cloud mode uses text replies. Buttons and media uploads remain local Socket Mode features.
 - Use `mac unqueue UUID` before a request is offered to the Mac. Pending requests expire after 24 hours at the next exchange. Check Mac status before repeating unconfirmed work.
 - Send `usage` for cloud API totals and `mac usage` for local subscriptions and tasks. A stopped or uncertain turn waits for your decision. Review history before retrying. There is no automatic provider switch.

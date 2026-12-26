@@ -31,6 +31,8 @@ The terminal demo uses simulated agent replies. For real work register a reposit
 
 ## Independent implementation and review
 
+On a paired Mac, use **Workflows → Prepare Slack draft** to review your project, writer and reviewer before sending the request to your Slack DM. Enable proposals first. In Slack, choose **Request approval** and review the scope before approving.
+
 ![Planning a subscription team in the dashboard](media/workflows.png)
 
 ```text

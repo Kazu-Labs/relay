@@ -3,6 +3,7 @@ import { mode } from "./auth.js";
 import { routeChat } from "./chat-core.js";
 import { readOnly } from "./chief.js";
 import { focus, priorities } from "./desk.js";
+import { decideDraft } from "./drafts.js";
 import { checksPassed, make, rankAgents, reviewed, safe } from "./flows.js";
 import { type Binding, releaseFor } from "./shipping.js";
 import { describe, details } from "./state.js";
@@ -435,6 +436,16 @@ export function bindHome(app: App, db: Store) {
       return;
     }
     if (db.meta("halt")) return;
+    if (name === "startTask" || name === "dismissTask") {
+      if (home || !body.message?.ts) return;
+      const ts = body.message.ts;
+      try {
+        db.tx(() => decideDraft(db, value, name === "startTask" ? "start" : "dismiss", ts));
+      } catch (e) {
+        db.notify(errorText(e));
+      }
+      return;
+    }
     if (name === "chat" || name === "task") {
       try {
         const source =
@@ -662,6 +673,7 @@ export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
     !n.digest &&
     !n.projects &&
     !n.taskChoices &&
+    !n.launch &&
     !n.taskDraft &&
     !n.projectCard &&
     !n.restoreCode &&
@@ -748,6 +760,17 @@ export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
     return list;
   }
   list.push(row(n.text));
+  if (n.launch && !n.launch.closed && n.launch.expires > Date.now())
+    list.push(
+      actions(
+        button(
+          "startTask",
+          n.launch.scope === "inspect" ? "Start read-only task" : "Request approval",
+          n.id,
+        ),
+        button("dismissTask", "Dismiss", n.id),
+      ),
+    );
   if (n.confirmCode)
     list.push(
       actions(

@@ -217,6 +217,50 @@ try {
     assert.equal(saved.browser.expect, "Hello");
     assert.equal(saved.visual, false);
     assert.equal(clean.all("task").length, 0);
+    clean.put("meta", "owner", { team: "T1", user: "U1", channel: "D1" });
+    clean.put("meta", "pid", process.pid);
+    for (const id of ["codex", "claude"])
+      clean.put("meta", `health-${id}-subscription`, { state: "login verified", at: Date.now() });
+    clean.put("meta", "connection", { state: "connected", at: Date.now() });
+    clean.put("meta", "heartbeat", Date.now());
+    if (process.env.RELAY_DOCKER_TEST === "1") {
+      await button("Checks");
+      await editor.waitFor();
+      await button("Run checks");
+      await editor.getByRole("button", { name: "Draft task" }).click({ timeout: 160000 });
+      assert.match(await page.inputValue("#sendDraft textarea"), /Review|Investigate/);
+    } else await button("Draft task");
+    assert.equal(await page.inputValue("#sendDraft [name=scope]"), "inspect");
+    assert.equal(await page.locator("#sendDraft [name=scope] option").count(), 1);
+    await page.fill("#sendDraft textarea", "Review the mobile layout and suggest one improvement.");
+    await shot("task-draft");
+    await button("Close");
+    assert.equal(clean.all("notice").length, 0);
+    await button("Draft task");
+    await page.fill("#sendDraft textarea", "Review the mobile layout and suggest one improvement.");
+    clean.put("meta", "heartbeat", Date.now());
+    await button("Send draft to Slack");
+    await page.getByText("Draft queued for Slack").waitFor();
+    assert.equal(
+      await page.locator(".openDraft").getAttribute("href"),
+      "https://app.slack.com/client/T1/D1",
+    );
+    assert.equal(clean.all("notice").length, 1);
+    assert.equal(clean.all("notice")[0].status, "pending");
+    assert.equal(clean.all("task").length, 0);
+    await button("Close");
+    page.once("dialog", (d) => d.accept());
+    await button("Allow proposals");
+    await page.getByRole("button", { name: "Make read-only" }).waitFor();
+    await button("Workflows");
+    await page.fill("#compose input[name=brief]", "Improve the mobile header");
+    await button("Prepare Slack draft");
+    assert.equal(await page.inputValue("#sendDraft [name=scope]"), "team");
+    assert.equal(await page.inputValue("#sendDraft [name=agent]"), "claude");
+    await page.getByText(/Codex reviews the brief/).waitFor();
+    await shot("team-draft");
+    await button("Close");
+    assert.equal(clean.all("notice").length, 1);
     await button("Memory");
     await page.fill("#newNote [name=text]", "First preference");
     await button("Save privately");
