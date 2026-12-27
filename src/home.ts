@@ -6,6 +6,7 @@ import { focus, priorities } from "./desk.js";
 import { decideDraft } from "./drafts.js";
 import { suggest } from "./experience.js";
 import { checksPassed, make, rankAgents, reviewed, safe } from "./flows.js";
+import { adviceFor } from "./perspective.js";
 import { type Binding, releaseFor } from "./shipping.js";
 import { automaticChecks, describe, details } from "./state.js";
 import {
@@ -131,6 +132,7 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
       ],
     },
     actions(
+      button("inbox", "Decisions"),
       button("chat", "New chat"),
       button("task", "New task"),
       button("refresh", "Refresh", String(index)),
@@ -156,7 +158,7 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
             : "";
       blocks.push(
         row(
-          `${title} · ${state} · ${agentName(t.agent)}${progress}\n${short(desc)}`,
+          `${title} · ${state} · ${agentName(t.agent)}${progress}\n${short(desc)}${needs.includes(t) ? `\n${adviceFor(t)}` : ""}`,
           button("show", "View in DM", key(t)),
         ),
       );
@@ -515,6 +517,27 @@ export function bindHome(app: App, db: Store) {
       }
       return;
     }
+    if (name === "inbox") {
+      db.receive(owner, { id: `inbox:${action.action_ts}`, text: "inbox", received: Date.now() });
+      return;
+    }
+    if (name === "choice") {
+      if (home || !body.message?.ts) return;
+      const source = db.get("notice", value);
+      if (
+        !source?.choice ||
+        source.status !== "sent" ||
+        source.ts !== body.message.ts ||
+        source.retired
+      )
+        return;
+      db.receive(owner, {
+        id: `choice:${value}`,
+        text: source.choice.command,
+        received: Date.now(),
+      });
+      return;
+    }
     if (name === "chat" || name === "task") {
       try {
         const source =
@@ -699,7 +722,14 @@ export function decisionButtons(db: Store, t: Task, options: string[]): types.Bu
           ? "Answer"
           : "Request changes"
         : b[0].toUpperCase() + b.slice(1),
+      b === "accept" && t.evidence.some((e) => e.verdict === "failed")
+        ? "A check failed. Review Details before accepting this result."
+        : undefined,
     );
+  }
+  if (t.state === "review" && db.all("checkpoint").filter((c) => c.task === t.id).length >= 2) {
+    add("compare", "Compare versions");
+    add("previous", "Restore options");
   }
   if (
     t.state === "review" &&
@@ -715,6 +745,7 @@ export function decisionButtons(db: Store, t: Task, options: string[]): types.Bu
     t.state === "capacity" &&
     !t.reviewer &&
     !t.reviewOf &&
+    !t.outcome &&
     !t.automation &&
     mode(other) === "subscription" &&
     t.mode === "subscription"
@@ -729,6 +760,7 @@ export function decisionButtons(db: Store, t: Task, options: string[]): types.Bu
     t.write &&
     !t.reviewOf &&
     !t.reviewer &&
+    !t.outcome &&
     !t.automation &&
     t.files.length &&
     t.mode === "subscription" &&
@@ -751,6 +783,8 @@ export function chatChoices(db: Store, ids: string[]): types.KnownBlock[] {
 }
 
 export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
+  if (n.choice && !db.meta("halt") && !db.meta("revoked"))
+    return [row(n.text), actions(button("choice", n.choice.label, n.id))];
   if (
     !n.digest &&
     !n.projects &&
@@ -914,4 +948,24 @@ export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
   }
   if (n.restoreCode) list.push(actions(button("restore", "Restore separate copy", n.restoreCode)));
   return list;
+}
+
+export function reviewBlocks(t: Task, text: string, buttons: types.Button[]): types.KnownBlock[] {
+  const checks = automaticChecks(t);
+  const failed = checks.filter((c) => c.verdict === "failed");
+  const passed = checks.filter((c) => c.verdict === "passed").length;
+  const label = checks.length ? `${passed}/${checks.length} checks passed` : "No automated checks";
+  const status = failed.length
+    ? `Check failed · ${short(failed[0].check)}`
+    : t.reviewedBy
+      ? `Independent review · ${t.reviewedBy}`
+      : adviceFor(t);
+  const remaining = text.split("\n").slice(1).join("\n").trim();
+  return [
+    header(`${t.project} · Review ${t.id}`.slice(0, 140)),
+    row(`${agentName(t.agent)} · r${t.revision} · ${t.files.length} files · ${label}\n${status}`),
+    ...(remaining ? [row(remaining.slice(0, 2900))] : []),
+    ...(buttons.length ? [actions(...buttons)] : []),
+    { type: "divider" },
+  ];
 }

@@ -7,6 +7,7 @@ import { claude } from "./claude.js";
 import { codex } from "./codex.js";
 import { collaborate, reviewSource, runSchedules } from "./flows.js";
 import { contextFor } from "./memory.js";
+import { progressOutcomes } from "./outcomes.js";
 import {
   browserCheck,
   execution,
@@ -72,6 +73,7 @@ export class Worker {
       return;
     }
     if (this.demo || Date.now() >= this.nextScheduleCheck) {
+      progressOutcomes(db, this.demo);
       runSchedules(db);
       this.nextScheduleCheck = Date.now() + 15000;
     }
@@ -95,6 +97,9 @@ export class Worker {
           return;
         if (
           c.status !== "pending" ||
+          (t.outcome &&
+            (db.get("outcome", t.outcome)?.version !== p.updated ||
+              db.get("outcome", t.outcome)?.closed)) ||
           c.revision !== t.revision ||
           c.session !== t.session ||
           c.task !== t.id ||

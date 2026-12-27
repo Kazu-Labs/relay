@@ -22,6 +22,7 @@ const mf = new Miniflare(
           SLACK_BOT_TOKEN: "fake-bot",
           SLACK_SIGNING_SECRET: secret,
           RELAY_CLOUD_TOKEN: token,
+          RELAY_DEVICE_TOKENS: JSON.stringify({ studio: "b".repeat(64) }),
           RELAY_SLACK_OWNER: "T1:U1",
           RELAY_OPENAI_API_KEY: "chief",
           RELAY_CHAT_APIS: "openai,anthropic",
@@ -125,6 +126,8 @@ try {
   for (let i = 0; i < 2; i++) await send("new ChatGPT Notes | First", {}, msg);
   await waitFor(() => posts.some((p) => p.text.includes("OpenAI fixture")));
   const reply = posts.find((p) => p.text.includes("OpenAI fixture"));
+  // The fixture records outgoing posts before the Worker receives Slack's timestamp.
+  await sleep(200);
   await send("Second", { thread_ts: reply.ts });
   await waitFor(() => calls.length === 2);
   assert.deepEqual(
@@ -223,6 +226,39 @@ try {
   assert(flowPacket.commands.some((m) => m.text === "team pine claude then codex | Improve UX"));
   await send("remember global | Keep answers short");
   assert.equal(calls.length, 6);
+  const studioKey = "b".repeat(64);
+  assert.equal((await exchange({ device: "studio" })).status, 403);
+  assert.equal((await exchange({}, studioKey)).status, 403);
+  assert.equal((await exchange({ device: "other" }, studioKey)).status, 403);
+  assert.deepEqual((await (await exchange({ device: "studio" }, studioKey)).json()).commands, []);
+  await send("on studio | status");
+  const named = await (await exchange({ device: "studio" }, studioKey)).json();
+  assert.deepEqual(
+    named.commands.map((m) => m.text),
+    ["status"],
+  );
+  assert(!(await (await exchange()).json()).commands.some((m) => m.id === named.commands[0].id));
+  const studioReply = randomUUID();
+  await exchange(
+    {
+      device: "studio",
+      ack: [named.commands[0].id],
+      replies: [{ id: studioReply, text: "Studio fixture", chat: "C-11224455", answerStart: true }],
+    },
+    studioKey,
+  );
+  await waitFor(
+    async () =>
+      (await (await exchange({ device: "studio", track: [studioReply] }, studioKey)).json())
+        .receipts?.[0]?.state === "posted",
+  );
+  await send("Please continue", {
+    thread_ts: posts.find((x) => x.text.includes("Studio fixture")).ts,
+  });
+  assert.deepEqual(
+    (await (await exchange({ device: "studio" }, studioKey)).json()).commands.map((m) => m.text),
+    ["continue C-11224455 | Please continue"],
+  );
   await send("emergency stop");
   const stopped = await (await exchange()).json();
   assert.equal(stopped.locked, true);

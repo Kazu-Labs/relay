@@ -22,7 +22,7 @@ export function halt(db: Journal, epoch = uid()) {
     if (!db.meta(`done:${m.id}`)) db.put("meta", `done:${m.id}`, true);
   db.db
     .prepare(
-      "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'grant:%' OR id LIKE 'publish:%' OR id LIKE 'voice:%')",
+      "DELETE FROM records WHERE kind='meta' AND (id LIKE 'intent:%' OR id LIKE 'transfer:%' OR id LIKE 'handoff:%' OR id LIKE 'grant:%' OR id LIKE 'publish:%' OR id LIKE 'voice:%')",
     )
     .run();
   db.log("emergency-stop", "system", { epoch });

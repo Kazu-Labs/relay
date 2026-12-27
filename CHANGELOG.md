@@ -2,6 +2,10 @@
 
 ## 0.6.0-alpha.1 · Unreleased
 
+- Added subscription launch plans with an audit, implementation approval and independent review, previewed chat handoffs and a decision inbox.
+- Added mobile review cards, observed risk alerts, private note suggestions, timeline search, focus controls and setup evidence.
+- Added named workers, seven opt-in read-only adapters, a Docker plugin protocol and a searchable offline field guide.
+
 - Added a Mac setup wizard with subscription checks, optional Slack OAuth, a guided practice task and connection diagnostics.
 - Added Slack Home, project aliases, conversational follow-ups, task drafts with delivery tracking and withdrawal, and reconnect notices for delayed Mac requests.
 - Added repository discovery, workflow suggestions, project preferences and optional approval for read-only tasks.

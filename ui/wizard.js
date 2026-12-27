@@ -168,6 +168,22 @@ export function guide(api, initial, esc, exit) {
                 ? "Open your Slack DM and request approval. If delivery is uncertain, check Slack before retrying."
                 : "Open your dashboard for task details and next steps.",
         ) +
+        row("dm", "Delivery", draft?.state ? esc(draft.state) : "Waiting for confirmation") +
+        (t
+          ? row("task", esc(t.agent === "claude" ? "Claude Code" : "Codex"), esc(t.state)) +
+            row(
+              "tools",
+              "Checks",
+              esc(t.checks?.slice(0, 3).join(" · ") || "No automated results yet"),
+            ) +
+            (t.reviewer
+              ? row(
+                  "login",
+                  "Independent review",
+                  t.reviewReport ? "Report received" : "Waiting for the reviewer",
+                )
+              : "")
+          : "") +
         footer((draft ? link("Open Slack", esc(draft.url)) : "") + next("Finish setup", "finish"))
       );
     }

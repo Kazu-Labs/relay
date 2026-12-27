@@ -235,7 +235,11 @@ it("groups related reviews and binds each button separately", async () => {
   let count = 0;
   const postMessage = vi.fn().mockImplementation(async () => ({ ts: String(++count) }));
   await flush(db, { client: { chat: { postMessage } } } as unknown as App);
-  const batch = postMessage.mock.calls.find((row) => row[0].blocks.length === 4);
+  const batch = postMessage.mock.calls.find(
+    (row) =>
+      row[0].blocks.filter((b: { type: string }) => b.type === "actions").length === 2 &&
+      row[0].blocks.filter((b: { type: string }) => b.type === "header").length === 2,
+  );
   expect(batch).toBeDefined();
   const ts = String(postMessage.mock.calls.indexOf(batch!) + 1);
   for (const t of db.all("task")) expect(db.meta(`click:${ts}:${key(t)}`)).toEqual(ref(t));

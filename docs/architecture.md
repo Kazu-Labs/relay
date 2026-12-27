@@ -150,3 +150,27 @@ Project discovery is opt-in and bounded. It scans directory names and Git marker
 Local phrase matching runs before model routing. A single exact project match can resume one paused personal subscription task through the normal state machine. Partial matches only show context. Thread receipts, project selection expiry, ambiguous choices, stale revisions and recovery state remain authoritative. Slack Home refreshes after activity for ten minutes following owner interaction, at most once every ten seconds automatically. Manual refresh remains available.
 
 The private dashboard checks the current project version, task revision, epoch, session and decision expiry before accepting or requesting changes. Accepting an implementation requires independent automated checks and any configured reviewer. Human criteria are displayed separately. The dashboard displays the worker's billing mode and the latest Chief evaluation estimate when metered. Routing charges remain in daily totals. A change request creates a fresh approval in the original session. Version comparisons use local fingerprint-checked patches and saved test outcomes. Legacy checkpoints without recorded checks cannot establish a winner. Restoring a previous checkpoint always creates a separate review copy.
+
+## From an outcome to an approved patch
+
+The local router recognizes project outcomes, focus requests, the decision inbox, note suggestions, timeline queries and conversation handoffs before any model planner. These routes require no paid model. Their control records, owner receipt and notice are committed together. The Slack button references a locally stored command and is accepted only for a sent message in the paired DM. The cloud mailbox forwards text commands. Task and approval keys remain specific to each worker profile.
+
+A G-ID records the goal, project version, committed base, stop epoch and distinct subscription workers. Starting the plan is time-limited and creates a read-only audit. The scheduler checks acceptance and atomically creates one implementation proposal. Only the normal approval path can queue that write. Existing command, permission, isolated worktree, test, reviewer and release gates still apply. A changed project, base or billing policy between stages blocks advancement. A recognized target date drives deduplicated reminders in the profile’s configured time zone. No scheduling or deployment authority is implied.
+
+Handoffs bind source conversation, turn, version, redacted packet digest, destination project, base, subscription worker, stop epoch and expiry. The packet is untrusted context. It appears in the preview and then in the task history if confirmed. Retention of task records is independent of transcript deletion. Focus and design-copy previews use one-use, short-lived records bound to exact task keys or the displayed source standards. A copied design note has an empty provider grant list.
+
+## Decisions and evidence
+
+Recommendations derive from task state, recent account observations and the latest previously reviewed or accepted result on the same project. A regression matches a check by name and an observed passing verdict. Routine alerts are deduplicated per task decision or quota day and throttled. They follow the Slack delivery preferences. An absence of alerts gives no release guarantee.
+
+Suggestions are derived at read time from owner messages and accepted reports. Keeping a suggestion creates a private, revisioned memory. Edits revoke provider access. The timeline combines retained task events, current notes, linked local chat turns and project events. Search returns up to 100 newest matching events. It does not send queries to providers. Only explicit owner requests return excerpts to Slack. Readiness records observed milestones and expires login evidence after one hour. Dispatch always performs its own check.
+
+## Device isolation
+
+Default mailbox envelopes omit the device field. A named worker must supply a valid device name and authenticate with its own token on the Worker or its matching forced SSH command. The Worker validates the name against the secret map before forwarding the request. Each device has a last-seen time, distinct queue, delivery receipts and chat thread mappings. Acknowledgements are accepted only for offered items for the authenticated device. Missing capacity and offline status never cause automatic reassignment. The local profile pins both worker name and Slack owner. Stop epochs apply across devices on their next connection.
+
+## Read-only sources and offline plugins
+
+Each project can bind one resource per adapter. Provider URLs and request shapes are fixed in code. The only POST is a Linear GraphQL query. Redirects are rejected, response size is bounded and only selected fields enter a Slack notice. Binding checks run before and after network I/O. Responses cannot authorize a command. Connectors require their own credentials, excluded from subscription worker environments. Disconnecting a binding does not revoke its token.
+
+The sandbox plugin protocol pins a reviewed file digest and stores the confirmed source locally. Execution uses the local runner image by image ID, with no external network, a read-only mount of the module and JSON input, bounded output and a wall-clock limit. The old trusted host plugin protocol is separate. See the [field guide](field-guide.md) for examples.

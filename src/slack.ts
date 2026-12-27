@@ -1,8 +1,17 @@
-import { App, LogLevel, SocketModeReceiver } from "@slack/bolt";
+import { App, LogLevel, SocketModeReceiver, type types } from "@slack/bolt";
 import { day } from "./auth.js";
 import { deliverable } from "./drafts.js";
 import { briefing } from "./history.js";
-import { bindHome, cards, chatChoices, decisionButtons, homeBlocks, refreshHome } from "./home.js";
+import {
+  bindHome,
+  cards,
+  chatChoices,
+  decisionButtons,
+  homeBlocks,
+  refreshHome,
+  reviewBlocks,
+} from "./home.js";
+import { alertOwner } from "./perspective.js";
 import { current, describe } from "./state.js";
 import { errorText, key, type Owner, type Ref, type Store, ref as tRef } from "./store.js";
 import { voice } from "./voice.js";
@@ -156,6 +165,7 @@ export function digest(db: Store, now: number) {
     });
   }
   if (db.meta("updates") === "essential") return;
+  if (!quiet) alertOwner(db, now);
   for (const [label, at] of [
     ["Morning", process.env.RELAY_MORNING ?? "09:00"],
     ["Evening", process.env.RELAY_EVENING ?? "18:00"],
@@ -239,7 +249,7 @@ export async function flush(db: Store, app: App) {
             .slice(0, 4)
         : []),
     ];
-    const blocks = group.flatMap((item) => {
+    const blocks = group.flatMap<types.KnownBlock>((item) => {
       const custom = cards(db, item);
       if (custom) return custom;
       const decision = item.ref && db.get("decision", key(item.ref));
@@ -248,6 +258,8 @@ export async function flush(db: Store, app: App) {
         live && decision && !decision.closed && decision.expires > now
           ? decisionButtons(db, live, decision.options)
           : [];
+      if (live && live.state === "review" && item.text.includes("\nAgent report · "))
+        return reviewBlocks(live, item.text, buttons);
       return [
         {
           type: "section" as const,
@@ -292,6 +304,11 @@ export async function flush(db: Store, app: App) {
           const ts = n.ts;
           if (ts && item.conversation) db.put("meta", `chat-ts:${ts}`, item.conversation);
           if (ts && item.remote) db.put("meta", `mac-ts:${ts}`, true);
+          if (ts && item.remoteChat)
+            db.put("meta", `worker-chat:${ts}`, {
+              chat: item.remoteChat,
+              device: item.remoteDevice,
+            });
           if (item.ref && ts) {
             db.put("meta", `click:${ts}:${key(item.ref)}`, item.ref);
             if (group.length === 1) {

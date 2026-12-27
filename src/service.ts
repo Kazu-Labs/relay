@@ -177,7 +177,7 @@ export async function demo(db: Store) {
   const worker = new Worker(db, true);
   const chats = new Conversations(db, true);
   console.log(
-    "\n  ◈  R E L A Y    /    OFFLINE DEMO\n  Simulated agents · separate local history · no external calls\n\n  new Codex Trip | Plan a weekend\n  continue Trip | Make it shorter\n  Ask Claude to review Ichinichi\n  Have Codex improve Ridge Runner\n  Ask Codex to review Hima and fail verification\n  status   ·   help   ·   /restart   ·   /exit\n",
+    "\n  ◈  R E L A Y    /    OFFLINE DEMO\n  Simulated agents · separate local history · no external calls\n\n  new Codex Trip | Plan a weekend\n  continue Trip | Make it shorter\n  Ask Claude to review Ichinichi\n  Have Codex improve Ridge Runner\n  Ask Codex to review Hima and fail verification\n  Get Hima Games ready for launch by Friday\n  inbox   ·   outcomes   ·   timeline hima-games\n  status   ·   help   ·   /restart   ·   /exit\n",
   );
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: "you › " });
   function display() {

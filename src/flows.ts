@@ -25,7 +25,7 @@ export function make(
   part: Pick<Part, "text" | "criteria">,
   agent: Agent,
   write: boolean,
-  extra: Pick<Task, "reviewOf" | "reviewer" | "automation" | "draftBase"> = {},
+  extra: Pick<Task, "reviewOf" | "reviewer" | "automation" | "draftBase" | "outcome"> = {},
 ) {
   const id = `R-${uid().slice(0, 8)}`;
   if (db.get("task", id)) throw Error("Task ID collision. Send again.");

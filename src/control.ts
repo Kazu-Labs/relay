@@ -15,13 +15,15 @@ import dotenv from "dotenv";
 import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
+import { bindSource, catalog } from "./connectors.js";
+import { priorities } from "./desk.js";
 import { clonePublic, discover, enroll } from "./discovery.js";
 import { draftFeed, prepareDraft, reopenDraft, sendDraft, withdrawDraft } from "./drafts.js";
 import { findProjects, preferences, resultAction, reviewReady, suggest } from "./experience.js";
-
 import { bindGitHub } from "./github.js";
 import { briefing, forget, search, transcript } from "./history.js";
 import { metrics, privacy } from "./intelligence.js";
+import { devices } from "./mailbox.js";
 import { editNote, listMemory, removeMemory } from "./memory.js";
 import { cloudTransport, initMode, modes } from "./modes.js";
 import { oauthConfigured, SlackInstall } from "./oauth.js";
@@ -38,6 +40,8 @@ import {
   signIn,
   slackAccount,
 } from "./onboarding.js";
+import { cancelOutcome, outcomePlan, outcomeView, proposeOutcome, transfer } from "./outcomes.js";
+import { adviceFor, decideNote, readiness, signals, suggestions, timeline } from "./perspective.js";
 import { halt, permissions, unlock } from "./safety.js";
 import { imageId, runnerImage } from "./sandbox.js";
 import { doctor } from "./service.js";
@@ -117,6 +121,7 @@ export function snapshot(db: Store, demo = false) {
       switchAgent:
         t.state === "capacity" &&
         !t.reviewOf &&
+        !t.outcome &&
         !t.automation &&
         !t.reviewer &&
         t.mode === "subscription" &&
@@ -154,6 +159,7 @@ export function snapshot(db: Store, demo = false) {
   const notices = db.all("notice");
   return {
     selected,
+    readiness: demo ? [] : readiness(db),
     preferences: {
       updates: db.meta("updates") ?? "all",
       inspection: db.meta("approve-inspection") ? "approve" : "direct",
@@ -199,6 +205,16 @@ export function snapshot(db: Store, demo = false) {
           agent,
         }),
       ),
+    decisions: priorities(db).map((t) => ({ id: t.id, why: adviceFor(t) })),
+    suggestions: suggestions(db),
+    alerts: signals(db),
+    devices: devices(db),
+    outcomes: db
+      .all("outcome")
+      .reverse()
+      .map((o) => outcomeView(db, o)),
+    connections: demo ? [] : catalog(db),
+    plugins: db.all("plugin").map(({ name, hash }) => ({ name, hash })),
     memories: listMemory(db),
     schedules: db.all("schedule").reverse(),
     checkpoints: db.all("checkpoint").reverse().slice(0, 30),
@@ -207,7 +223,9 @@ export function snapshot(db: Store, demo = false) {
     briefing: briefing(db),
     budget: budgetState,
     usage: usage(db),
-    chats: search(db, "").slice(0, 50),
+    chats: search(db, "")
+      .slice(0, 50)
+      .map((c) => ({ ...c, project: db.meta(`chat-project:${c.id}`) })),
     turns: db
       .all("turn")
       .filter((x) => !["discarded", "done"].includes(x.state))
@@ -239,6 +257,13 @@ export function revoke(db: Store) {
 }
 const fields = z.enum([
   "RELAY_GITHUB_TOKEN",
+  "RELAY_VERCEL_TOKEN",
+  "RELAY_FIGMA_TOKEN",
+  "RELAY_LINEAR_TOKEN",
+  "RELAY_NOTION_TOKEN",
+  "RELAY_CALENDAR_TOKEN",
+  "RELAY_SENTRY_TOKEN",
+  "RELAY_POSTHOG_TOKEN",
   "RELAY_SLACK_SCREENSHOTS",
   "RELAY_TZ",
   "RELAY_QUIET_FROM",
@@ -285,7 +310,7 @@ function writePrivate(path: string, data: string) {
 function settings(db: Store, input: unknown) {
   if (running(db)) throw Error("Stop the service before changing settings.");
   const { values, selected } = z
-    .object({ selected: modes, values: z.partialRecord(fields, z.string().max(500)) })
+    .object({ selected: modes, values: z.partialRecord(fields, z.string().max(4096)) })
     .parse(input);
   const file = join(db.root, ".env"),
     worker = join(db.root, "worker.json");
@@ -337,7 +362,8 @@ function settings(db: Store, input: unknown) {
     if (cloud && workerFields.has(name)) secrets[name] = value;
     else if (
       cloud
-        ? ["RELAY_LINK_OWNER", "RELAY_CLOUD_URL"].includes(name)
+        ? ["RELAY_LINK_OWNER", "RELAY_CLOUD_URL"].includes(name) ||
+          /^RELAY_(VERCEL|FIGMA|LINEAR|NOTION|CALENDAR|SENTRY|POSTHOG)_TOKEN$/.test(name)
         : ![
             "RELAY_CLOUD_URL",
             "RELAY_LINK_OWNER",
@@ -457,7 +483,37 @@ async function operation(
       return "Future runs disabled.";
     });
   }
+  if (action === "timeline") {
+    const v = z
+      .object({ project: z.string(), query: z.string().max(150), after: z.string().optional() })
+      .parse(input);
+    return timeline(db, v.project, v.query, v.after ? Date.parse(v.after) : 0);
+  }
+  if (action === "decideNote") {
+    const v = z
+      .object({ id: z.string(), choice: z.enum(["keep", "dismiss"]), text: z.string().optional() })
+      .parse(input);
+    return db.tx(() => decideNote(db, v.id, v.choice, v.text));
+  }
+  if (action === "chatProject") {
+    const v = z.object({ id: z.string(), project: z.string() }).parse(input);
+    return db.tx(() => {
+      if (
+        !db.get("conversation", v.id) ||
+        (v.project && !db.get("project", v.project)) ||
+        db.meta("revoked")
+      )
+        throw Error("Choose a current chat and project.");
+      db.put("meta", `chat-project:${v.id}`, v.project || null);
+      db.log("chat-linked", v.id, { project: v.project });
+      return "Updated the local timeline. No messages shared.";
+    });
+  }
   if (action === "search") return search(db, z.string().max(160).parse(input)).slice(0, 100);
+  if (action === "chatInfo") {
+    const c = db.get("conversation", z.string().parse(input));
+    return c ? { at: c.updated, project: db.meta(`chat-project:${c.id}`) } : null;
+  }
   if (action === "history") {
     const c = db.get("conversation", z.string().parse(input));
     return c ? transcript(db, c).slice(-60) : [];
@@ -488,6 +544,47 @@ async function operation(
     return "Local profile revoked. Rotate tokens with each provider.";
   }
   if (db.meta("revoked")) throw Error("Revoked profile. Choose a fresh RELAY_HOME.");
+  if (action === "connectSource" || action === "disconnectSource")
+    return bindSource(db, input, action === "disconnectSource");
+  if (action === "stopOutcome") return db.tx(() => cancelOutcome(db, z.string().parse(input)));
+  if (action === "handoffTask") {
+    const x = z
+      .object({
+        id: z.string(),
+        project: z.string(),
+        agent: z.enum(["codex", "claude"]),
+        goal: z.string().trim().min(1).max(180),
+        at: z.coerce.number(),
+      })
+      .parse(input);
+    return db.tx(() => {
+      const p = db.get("project", x.project);
+      const c = db.get("conversation", x.id);
+      if (!p || !c || x.at !== c.updated || (!db.meta("owner") && !db.meta("link-owner")))
+        throw Error("Reopen the chat and select a paired project.");
+      transfer(db, x.id, x.agent, p, x.goal, false);
+      return "Preview queued for your private Slack DM. No work started.";
+    });
+  }
+  if (action === "planOutcome") {
+    const v = z
+      .object({
+        project: z.string(),
+        goal: z.string().trim().min(1).max(420),
+        writer: z.enum(["codex", "claude"]),
+      })
+      .parse(input);
+    return db.tx(() => {
+      const p = db.get("project", v.project);
+      if (!p || (!db.meta("owner") && !db.meta("link-owner")))
+        throw Error("Pair Slack and choose a writable project.");
+      const o = proposeOutcome(db, p, v.goal, false, v.writer);
+      db.notify(outcomePlan(db, o), {
+        choice: { command: `start outcome ${o.id}`, label: "Start read-only audit" },
+      });
+      return "Plan queued for Slack. No task started.";
+    });
+  }
   if (action === "settings") return settings(db, input);
   if (action === "doctor") {
     await doctor(db);

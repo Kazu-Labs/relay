@@ -30,6 +30,7 @@ export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_
     "ui/demo": ["assets.json", ...Object.keys(assets)],
     "macos/clients": ["package.json", "package-lock.json"],
     docs: [
+      "field-guide.md",
       "modes.md",
       "mac-wizard.md",
       "setup.md",

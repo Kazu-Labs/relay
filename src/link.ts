@@ -1,19 +1,28 @@
 import { execFile } from "node:child_process";
 import type { z } from "zod";
 import { deliverable } from "./drafts.js";
-import { exchange, owner, type request, response } from "./mailbox.js";
+import { deviceName, exchange, owner, type request, response } from "./mailbox.js";
 import { halt } from "./safety.js";
 import { redact, type Store } from "./store.js";
 
 export { exchange, identity, routeMac } from "./mailbox.js";
-export async function stdioExchange(db: Store) {
+export async function stdioExchange(db: Store, trustedDevice?: string) {
   let data = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) {
     data += chunk;
     if (data.length > 500000) throw Error("Oversized request");
   }
-  process.stdout.write(JSON.stringify(exchange(db, JSON.parse(data))));
+  process.stdout.write(
+    JSON.stringify(
+      exchange(
+        db,
+        JSON.parse(data),
+        undefined,
+        trustedDevice ? deviceName.parse(trustedDevice) : undefined,
+      ),
+    ),
+  );
 }
 export function linkOwner(db: Store) {
   if (db.meta("revoked")) throw Error("This worker was revoked. Configure a fresh worker profile.");
@@ -26,6 +35,10 @@ export function linkOwner(db: Store) {
   )
     throw Error("Use a separate unpaired worker home without Slack tokens");
   if (db.meta("link-owner") && db.meta("link-owner") !== id) throw Error("Worker owner mismatch");
+  const device = deviceName.optional().parse(process.env.RELAY_DEVICE || undefined);
+  if (db.meta("worker-name") && db.meta("worker-name") !== (device ?? "mac"))
+    throw Error("Use a separate home per worker.");
+  db.put("meta", "worker-name", device ?? "mac");
   db.put("meta", "link-owner", id);
   return id;
 }
@@ -34,6 +47,7 @@ export async function syncMac(
   transport: (req: z.infer<typeof request>) => Promise<unknown>,
 ) {
   const id = linkOwner(db);
+  const device = deviceName.optional().parse(process.env.RELAY_DEVICE || undefined);
   const notices = db.all("notice");
   const outgoing = notices
     .filter((x) => x.status === "pending" && !x.upload && x.due <= Date.now())
@@ -53,6 +67,7 @@ export async function syncMac(
   const res = response.parse(
     await transport({
       owner: id,
+      ...(device ? { device } : {}),
       ...(track.length ? { track } : {}),
       ack: db.meta<string[]>("link-ack") ?? [],
       replies: outgoing.map((x) => ({
@@ -64,7 +79,7 @@ export async function syncMac(
       })),
     }),
   );
-  if (res.owner !== id) throw Error("Wrong Slack owner");
+  if (res.owner !== id || res.device !== device) throw Error("Wrong Slack owner");
   db.tx(() => {
     if (db.meta("revoked")) return;
     if (res.haltEpoch && (res.locked || db.meta("seen-halt") !== res.haltEpoch)) {

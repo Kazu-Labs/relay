@@ -55,6 +55,7 @@ export type Task = {
   reviewer?: Agent;
   reviewOf?: { id: string; revision: number; hash: string; base?: string };
   reviewedBy?: string;
+  outcome?: string;
   automation?: string;
   executor?: "sandbox";
   dir: string;
@@ -89,6 +90,7 @@ export type Message = {
   received: number;
 };
 export type Notice = {
+  choice?: { command: string; label: string };
   digest?: string;
   recap?: string;
   projectCard?: string;
@@ -121,6 +123,7 @@ export type Notice = {
   conversation?: string;
   remote?: boolean;
   remoteChat?: string;
+  remoteDevice?: string;
   answerStart?: boolean;
   due: number;
   attempts: number;
@@ -147,6 +150,9 @@ export type Command = {
   status: "pending" | "dispatching" | "ack" | "done" | "unknown" | "void";
 };
 type Tables = {
+  connection: import("./connectors.js").Source;
+  plugin: { name: string; hash: string; source: string };
+  outcome: import("./outcomes.js").Outcome;
   memory: import("./memory.js").Memory;
   schedule: import("./flows.js").Schedule;
   checkpoint: import("./checkpoints.js").Checkpoint;

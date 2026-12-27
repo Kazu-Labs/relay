@@ -21,6 +21,7 @@ export type Bindings = {
   HUB: DurableObjectNamespace;
   RELAY_SLACK_OWNER: string;
   RELAY_CLOUD_TOKEN: string;
+  RELAY_DEVICE_TOKENS?: string;
   SLACK_SIGNING_SECRET: string;
   SLACK_BOT_TOKEN: string;
 };
@@ -70,12 +71,26 @@ export default {
     if (!/^T[A-Z0-9]+:[UW][A-Z0-9]+$/.test(env.RELAY_SLACK_OWNER) || !env.SLACK_BOT_TOKEN)
       return deny();
     const slack = path === "/slack/events";
-    if (
-      !slack &&
-      (!/^[a-f0-9]{64}$/.test(env.RELAY_CLOUD_TOKEN) ||
-        !same(req.headers.get("authorization") ?? "", `Bearer ${env.RELAY_CLOUD_TOKEN}`))
-    )
-      return deny();
+    const auth = req.headers.get("authorization") ?? "";
+    let device: string | undefined;
+    if (!slack) {
+      if (!/^[a-f0-9]{64}$/.test(env.RELAY_CLOUD_TOKEN)) return deny();
+      if (!same(auth, `Bearer ${env.RELAY_CLOUD_TOKEN}`)) {
+        if (path !== "/exchange" || !env.RELAY_DEVICE_TOKENS) return deny();
+        try {
+          const entries = Object.entries(
+            z
+              .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))
+              .parse(JSON.parse(env.RELAY_DEVICE_TOKENS)),
+          );
+          const matches = entries.filter(([, token]) => same(auth, `Bearer ${token}`));
+          if (matches.length !== 1) return deny();
+          device = matches[0][0];
+        } catch {
+          return deny();
+        }
+      }
+    }
     const limit = slack ? 100000 : 500000;
     if (Number(req.headers.get("content-length")) > limit) return deny();
     const raw = await req.text();
@@ -110,6 +125,7 @@ export default {
       body = parsed;
     } else if (!(path === "/import" ? imported : exchangeSchema).safeParse(body).success)
       return deny();
+    if (path === "/exchange" && exchangeSchema.parse(body).device !== device) return deny();
     const hub = env.HUB.get(env.HUB.idFromName("personal"));
     return hub.fetch(`https://relay.internal${path}`, {
       method: "POST",
@@ -167,6 +183,7 @@ export function routeCloud(db: Journal, m: Message) {
   const mac = (s: string) => routeMac(db, { ...m, thread: undefined, text: `mac ${s}` }, true);
   if (m.thread) {
     if (db.meta(`chat-ts:${m.thread}`)) return routeChat(db, m, false);
+    if (db.meta(`worker-chat:${m.thread}`)) return routeMac(db, m, true);
     const remote = db.meta<string>(`remote-ts:${m.thread}`);
     if (remote) {
       if (/^(?:new |start |continue |mac |C-|R-)/i.test(text))
@@ -195,6 +212,13 @@ export function routeCloud(db: Journal, m: Message) {
       ].join("\n"),
     );
   }
+  if (/^(?:devices$|machines$|on [a-z][a-z0-9-]+\s*\|)/i.test(text)) return routeMac(db, m, true);
+  if (
+    /^(?:why did we |use the same design direction |(?:put everything else on hold and )?focus on |confirm (?:focus|design) |outcomes?\b|(?:start|stop) outcome |prepare change |get .+ ready for (?:a )?launch|timeline |inbox$|what happened while i was away|finish whatever is closest|take what we discussed|what[’\x27]s preventing us|handoff C-[a-f0-9]+ to .+ on |suggested notes|(?:keep|dismiss) note |read (?:vercel|figma|linear|notion|calendar|sentry|posthog)\b)/i.test(
+      text,
+    )
+  )
+    return mac(text);
   if (memoryControl(db, m, true)) return;
   if (
     /^(?:how(?:['’]s| is) everything going|how are (?:all )?(?:my |the )?projects (?:going|doing)|what should i do next|(?:actually,? )?make it simpler|which version was better|compare versions|(?:keep working on|continue work on|let['’]s work on) .+)[.!?]*$/i.test(
@@ -207,7 +231,7 @@ export function routeCloud(db: Journal, m: Message) {
   )
     return mac(text);
   if (
-    /^(?:team|address|after|schedule|schedules|unschedule|automations|route|insights|templates?|github|workflow|privacy|metrics|visuals|checkpoints?|rollback|ask local|ask plugin)\b/i.test(
+    /^(?:team|address|after|schedule|schedules|unschedule|automations|route|insights|templates?|github|workflow|privacy|metrics|visuals|checkpoints?|rollback|ask local|ask sandbox|ask plugin)\b/i.test(
       text,
     )
   )
@@ -326,7 +350,9 @@ async function post(db: Journal, n: Notice, token: string) {
       .parse(await response.json());
     db.tx(() => {
       if (n.conversation) db.put("meta", `chat-ts:${ts}`, n.conversation);
-      if (n.remoteChat) db.put("meta", `remote-ts:${ts}`, n.remoteChat);
+      if (n.remoteChat && n.remoteDevice)
+        db.put("meta", `worker-chat:${ts}`, { chat: n.remoteChat, device: n.remoteDevice });
+      else if (n.remoteChat) db.put("meta", `remote-ts:${ts}`, n.remoteChat);
       db.put("notice", n.id, { ...n, status: "sent", ts });
     });
   } catch {
@@ -380,7 +406,7 @@ export class RelayHub {
       if (!this.authorized()) return deny();
       const request = exchangeSchema.parse(payload);
       if (request.owner !== identity(this.db)) return deny();
-      const result = exchange(this.db, request, true);
+      const result = exchange(this.db, request, true, request.device);
       if (request.replies.length || this.pending()) await this.wake();
       return Response.json(result);
     }

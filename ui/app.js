@@ -309,6 +309,68 @@ function taskResult(t) {
  <div class="line">${buttons.join("")}</div>`);
 }
 
+function plans() {
+  const items = data.outcomes
+    .map(
+      (
+        o,
+      ) => `<div class="memo"><small>${escapeText(o.project)} · ${escapeText(o.id)}${o.due ? ` · Target ${escapeText(o.due)}` : ""}</small><h3>${escapeText(o.goal)}</h3><p>${escapeText(o.phase)}</p><small>${escapeText(o.reviewer)} audits → ${escapeText(o.writer)} implements → ${escapeText(o.reviewer)} reviews</small>
+ ${o.report ? `<p>${escapeText(o.report)}</p>` : ""}<div class="line">${o.task ? act("Inspect", "detail", o.task) : ""}${o.closed || o.phase === "Accepted" ? "" : act("Stop plan", "stopOutcome", o.id)}</div></div>`,
+    )
+    .join("");
+  return box(
+    "Plan an outcome",
+    `<p>Start with a read-only audit. After you accept it, review the proposed changes in Slack. The second agent checks the result independently.</p>
+ ${data.demo ? "<small>Try “Get PROJECT ready for launch” in a paired DM.</small>" : `<form id="planOutcome"><div class="fields"><label>Project<select name="project">${projectChoices()}</select></label><label>Writer<select name="writer"><option value="claude">Claude Code</option><option value="codex">Codex</option></select></label></div><label>Goal<textarea name="goal" required maxlength="420" rows="2" placeholder="Make checkout usable with a keyboard"></textarea></label><small>Requires both subscriptions. No automatic release.</small><button>Send plan to Slack</button></form>`}
+ ${items}`,
+  );
+}
+function timelinePanel() {
+  return box(
+    "Timeline",
+    `<form id="timeline"><div class="fields"><label>Project<select name="project"><option value="">All projects and chats</option>${projectChoices()}</select></label><label>Since · UTC<input type="date" name="after"></label></div><label>Search history<input name="query" maxlength="150" placeholder="A task, decision or topic"></label><button>Search timeline</button></form><section id="eventsFound" aria-live="polite"></section>`,
+  );
+}
+function noteIdeas() {
+  if (!data.suggestions.length) return "";
+  return box(
+    "Suggested notes",
+    `<p>Based on accepted reports and your own chat messages. Save only what should be remembered.</p>${data.suggestions.map((n) => `<div class="memo"><small>${escapeText(n.category)} · ${escapeText(n.scope)} · ${escapeText(n.source)}</small><p>${escapeText(n.text)}</p><div class="line">${act("Review note", "idea", n.id)}${act("Dismiss", "dismissIdea", n.id, "link")}</div></div>`).join("")}`,
+  );
+}
+function decisions() {
+  const queue = data.decisions.slice(0, 5).map((x) => {
+    const t = data.tasks.find((t) => t.id === x.id);
+    if (!t) return "";
+    return `<div class="row"><div class="grow"><b>${escapeText(t.project)}</b><button class="link" data-action="detail" data-id="${escapeText(t.id)}">${escapeText(t.label)}</button><small>${escapeText(x.why)}</small></div>${act("Review task", "detail", t.id)}</div>`;
+  });
+  return box("Needs your attention", queue.join("") || "No pending decisions.", "Tasks");
+}
+function connectionsPanel() {
+  if (data.demo) return "";
+  return box(
+    "Connected tools",
+    `<details><summary>Read-only sources</summary><p>Select a project and the resource Relay can read. Save a dedicated token below under Source credentials, then restart. No data is retrieved during setup.</p>
+ ${data.connections
+   .map(
+     (
+       c,
+     ) => `<div class="memo"><b>${escapeText(c.provider)}</b><small>${escapeText(c.permission)}</small><small>${escapeText(c.variable)} · ${c.configured ? "Configured" : "Missing"}</small>
+ ${c.connections.map((x) => `<div class="row"><span class="grow">${escapeText(x.project)} · ${escapeText(x.resource)}</span>${act("Disconnect", "disconnectSource", `${x.provider}:${x.project}`)}</div>`).join("")}
+ ${act("Choose resource", "bindSource", c.provider)}</div>`,
+   )
+   .join("")}</details>
+ <details><summary>Offline plugins · ${data.plugins.length}</summary><p>Installed modules run in Docker with no network or project access.</p>${data.plugins.map((p) => `<p>${escapeText(p.name)} · ${escapeText(p.hash.slice(0, 10))}</p>`).join("")}</details>`,
+  );
+}
+function machines() {
+  if (data.devices.every((d) => !d.at && !d.waiting)) return "";
+  return box(
+    "Execution devices",
+    `${data.devices.map((d) => `<div class="row"><span class="grow"><b>${escapeText(d.name)}</b><small>${d.at ? when(d.at) : "Never connected"} · ${d.waiting} queued</small></span>${badge(d.online ? "Recent" : "Offline")}</div>`).join("")}<small>Work stays assigned to the machine you selected.</small>`,
+  );
+}
+
 function setup() {
   const cloud = data.selected === "cloud";
   return (
@@ -321,6 +383,13 @@ function setup() {
       : "") +
     (canGuide() ? act("Open setup wizard", "guide", "", "primary") : "") +
     (data.demo ? "" : preferenceBox()) +
+    (!data.demo && data.readiness?.length
+      ? box(
+          "Setup progress",
+          `<details><summary>${data.readiness.filter((r) => r.observed).length} of ${data.readiness.length} milestones recorded</summary><p>Observed on this profile. Check logins again for current availability. Optional steps can wait.</p>${data.readiness.map((r) => `<div class="row"><span class="grow"><b>${escapeText(r.label)}</b>${r.observed ? "" : `<small>${escapeText(r.next)}</small>`}</span>${badge(r.observed ? "Recorded" : "Pending")}</div>`).join("")}</details>`,
+        )
+      : "") +
+    connectionsPanel() +
     '<form id="settings">' +
     box(
       "1. Choose where to run",
@@ -334,7 +403,7 @@ function setup() {
     ) +
     box(
       "3. Set optional API access",
-      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>GitHub and private Slack uploads</summary>${field("RELAY_GITHUB_TOKEN", "Dedicated GitHub token", "", "password")}<label>Allow screenshot and recording uploads<select name="RELAY_SLACK_SCREENSHOTS"><option value="">Keep current setting</option><option value="0">Off</option><option value="1">Allow confirmed uploads</option></select></label><small>Slack needs files:write. Each upload requires your action in Messages. Configure a repository under Projects.</small></details><details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Time zone<input name="RELAY_TZ" value="${escapeText(data.quiet.zone)}"></label><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
+      `<p>Subscription chats use Codex and Claude Code. Paid chats require separate keys and explicit selection.</p><details><summary>Billing and retention</summary><div class="fields"><label>Paid chats<select name="RELAY_CHAT_APIS"><option value="">Keep current setting</option><option value="off">Off</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="openai,anthropic">Both</option></select></label>${field("RELAY_MODEL", "Chief model ID")}${field("RELAY_CHATGPT_MODEL", "OpenAI chat model ID")}${field("RELAY_OPENAI_API_KEY", "Chief key", "", "password")}${field("RELAY_CHATGPT_API_KEY", "OpenAI chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_API_KEY", "Claude chat key", "", "password")}${field("RELAY_CLAUDE_CHAT_MODEL", "Claude model ID")}${field("RELAY_RATES", "USD per million tokens · input, output", '{"model-id":[1,2]}')}${field("RELAY_DAILY_USD", "Estimated API budget (USD/day)", "Set RELAY_RATES first")}${field("RELAY_RETENTION_DAYS", "Chat retention (days)", "0 keeps history")}</div></details>${cloud ? "" : `<details><summary>GitHub and private Slack uploads</summary>${field("RELAY_GITHUB_TOKEN", "Dedicated GitHub token", "", "password")}<label>Allow screenshot and recording uploads<select name="RELAY_SLACK_SCREENSHOTS"><option value="">Keep current setting</option><option value="0">Off</option><option value="1">Allow confirmed uploads</option></select></label><small>Slack needs files:write. Each upload requires your action in Messages. Configure a repository under Projects.</small></details><details><summary>Quiet hours and briefings</summary><p>Routine updates wait during quiet hours. Use the same start and end time to turn quiet hours off. Times use ${escapeText(data.quiet.zone)}.</p><div class="fields"><label>Time zone<input name="RELAY_TZ" value="${escapeText(data.quiet.zone)}"></label><label>Quiet from<input type="time" name="RELAY_QUIET_FROM" value="${escapeText(data.quiet.from)}"></label><label>Until<input type="time" name="RELAY_QUIET_UNTIL" value="${escapeText(data.quiet.until)}"></label>${field("RELAY_MORNING", "Morning briefing", "", "time")}${field("RELAY_EVENING", "Evening briefing", "", "time")}</div><small>Leave briefing times blank to keep existing settings.</small></details>`}${data.demo ? "" : `<details><summary>Source credentials</summary><p>Optional. Use a separate read-only token for each source. Stored in your private local profile. Leave blank to preserve an existing token.</p><div class="fields">${data.connections.map((c) => field(c.variable, `${c.provider} token`, "", "password")).join("")}</div></details>`}<div class="line"><button class="primary">Save settings</button></div><small>${escapeText(data.home)} · stop Relay before saving</small>`,
     ) +
     "</form>" +
     box(
@@ -357,6 +426,7 @@ function memoryPage() {
       "Memory",
       "Notes start private. Choose which destinations can use them on future turns.",
     ) +
+    noteIdeas() +
     box(
       "Saved notes",
       data.memories
@@ -380,6 +450,7 @@ function workflowsPage() {
       "Workflows",
       "Coordinate subscription agents. Only the writer can edit files. Every write requires approval.",
     ) +
+    plans() +
     box(
       "Plan an independent review",
       `<form id="compose"><div class="fields"><label>Project<select name="project">${projectChoices()}</select></label><label>Writer → reviewer<select name="pair"><option value="claude then codex">Claude Code → Codex</option><option value="codex then claude">Codex → Claude Code</option></select></label></div>${field("brief", "Task", "Describe the change and expected behavior")}<button class="primary">${!data.demo && data.paired ? "Prepare Slack draft" : "Preview DM command"}</button></form>`,
@@ -469,7 +540,7 @@ function render() {
     : "";
   const pages = {
     Overview: () =>
-      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${draftsPanel(true)}${box("Needs your attention", taskRows(pending.slice(0, 4)), "Tasks")}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${reachability(d)}${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
+      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${draftsPanel(true)}${decisions()}${d.alerts.length ? box("Worth checking", d.alerts.map((x) => `<p>${escapeText(x.message)}</p>`).join("")) : ""}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${reachability(d)}${machines()}${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
     Tasks: () =>
       heading(
         "Tasks",
@@ -490,7 +561,7 @@ function render() {
     Memory: memoryPage,
     Workflows: workflowsPage,
     Activity: () =>
-      `${heading("Activity", "Most recent local events. Sensitive payloads are omitted.")}<input id="filter" placeholder="Filter by event or task ID" aria-label="Filter activity"><article>${d.events.map((e) => `<div class="row log"><time>${when(e.at)}</time><b class="grow">${escapeText(e.kind)}</b><span class="mini">${escapeText(e.subject)}</span></div>`).join("")}</article>`,
+      `${heading("Activity", "Most recent local events. Sensitive payloads are omitted.")}${timelinePanel()}<input id="filter" placeholder="Filter by event or task ID" aria-label="Filter activity"><article>${d.events.map((e) => `<div class="row log"><time>${when(e.at)}</time><b class="grow">${escapeText(e.kind)}</b><span class="mini">${escapeText(e.subject)}</span></div>`).join("")}</article>`,
     Safety: () =>
       heading(
         "Safety and usage",
@@ -711,6 +782,29 @@ async function runChecks(editor, fields) {
 }
 async function click(b) {
   const { action: a, id } = b.dataset;
+  if (a === "idea" || a === "dismissIdea") {
+    const n = data.suggestions.find((n) => n.id === id);
+    if (a === "idea")
+      return modal(
+        `<h2>Review suggested note</h2><p>${escapeText(n.scope)} · No agent receives this until you explicitly share it.</p><form id="decideNote"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="choice" value="keep"><label>Note<textarea name="text" rows="5" maxlength="600" required>${escapeText(n.text)}</textarea></label><button>Save privately</button></form>`,
+      );
+    toast(await api("decideNote", { id, choice: "dismiss" }));
+    return refresh();
+  }
+  if (a === "bindSource") {
+    const c = data.connections.find((c) => c.provider === id);
+    return modal(
+      `<h2>${escapeText(c.provider)}</h2><p>${escapeText(c.permission)}. Reads go to the paired DM on request. Saving replaces the existing resource for this project.</p><form id="connectSource"><input type="hidden" name="provider" value="${escapeText(id)}"><label>Project<select name="project">${projectChoices()}</select></label>${field("resource", "Resource ID")}<button>Save read permission</button></form>`,
+    );
+  }
+  if (a === "disconnectSource") {
+    const [provider, project] = id.split(":");
+    const c = data.connections
+      .find((c) => c.provider === provider)
+      .connections.find((x) => x.project === project);
+    toast(await api(a, c));
+    return refresh();
+  }
   if (a === "doctor") return diagnostics();
   if (a === "wizard.open" || a === "wizard.build") {
     b.disabled = true;
@@ -873,15 +967,22 @@ async function click(b) {
     return;
   }
   if (a === "history") {
+    const chat = await api("chatInfo", id);
     const lines = await api(a, id);
+    const eligible = data.projects.filter((p) => p.writes && !p.paused);
+    const handoff =
+      !data.demo && data.paired && chat && eligible.length
+        ? `<details><summary>Turn this chat into a project task</summary><p>Send an excerpt of your last request and response to your private Slack DM. Review it there before requesting approval. Confirmed excerpts remain in the task history.</p><form id="handoffTask"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="at" value="${chat.at}"><div class="fields"><label>Project<select name="project">${eligible.map((p) => `<option value="${escapeText(p.id)}" ${chat.project === p.id ? "selected" : ""}>${escapeText(p.name)}</option>`).join("")}</select></label><label>Subscription worker<select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label></div><label>What should change?<textarea name="goal" required maxlength="180" rows="2"></textarea></label><button>Send preview to Slack</button></form></details>`
+        : "";
     return modal(
-      `<h2>${escapeText(id)}</h2>${lines.map((x) => `<b>${escapeText(x.role)}</b><pre>${escapeText(x.content)}</pre>`).join("")}${act("Delete Relay copy", "forget", id, "danger")}`,
+      `<h2>${escapeText(id)}</h2>${lines.map((x) => `<b>${escapeText(x.role)}</b><pre>${escapeText(x.content)}</pre>`).join("")}${handoff}<details><summary>Link to a project timeline</summary><form id="chatProject"><input type="hidden" name="id" value="${escapeText(id)}"><label>Project<select name="project"><option value="">Unlinked</option>${projectChoices()}</select></label><button>Update timeline</button></form><small>Linking only affects local history. For a reviewed handoff, send handoff ${escapeText(id)} to codex on PROJECT | goal in your DM.</small></details>${act("Delete Relay copy", "forget", id, "danger")}`,
     );
   }
   if (a === "briefing")
     return modal(`<h2>Daily briefing</h2><pre>${escapeText(data.briefing)}</pre>`);
   if (["start", "login"].includes(a)) $("dialog").close();
   const warn = {
+    stopOutcome: "Stop this plan and cancel its outstanding work?",
     withdrawDraft: "Withdraw this draft? It can no longer start work. A copy may remain in Slack.",
     unschedule: "Stop future runs? Existing tasks are unaffected.",
     eraseNote: "Delete this note? Previous requests may retain copies.",
@@ -944,6 +1045,18 @@ document.addEventListener("submit", async (e) => {
   }
   try {
     const fields = Object.fromEntries(form);
+    if (formId === "timeline") {
+      const rows = await api("timeline", fields);
+      if (e.target.isConnected)
+        $("#eventsFound").innerHTML =
+          rows
+            .map(
+              (r) =>
+                `<div class="memo"><small>${when(r.at)} · ${escapeText(r.project)}</small><h3>${escapeText(r.title)}</h3><p>${escapeText(r.body)}</p>${r.task ? act("Open result", "detail", r.task) : ""}</div>`,
+            )
+            .join("") || "<p>No matching events.</p>";
+      return;
+    }
     if (formId === "sendDraft") return await queueDraft(e.target, fields);
     if (formId === "saveChecks") {
       if (e.target.querySelector("fieldset").disabled) return;

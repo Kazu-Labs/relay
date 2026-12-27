@@ -18,6 +18,7 @@ import { budget, environment, mode, usage } from "./auth.js";
 import { channelAdapter, channels } from "./channels.js";
 import { restore } from "./checkpoints.js";
 import { config } from "./config.js";
+import { installPlugin, removePlugin } from "./connectors.js";
 import { dashboard, revoke, snapshot } from "./control.js";
 import { listChats } from "./conversations.js";
 import { bindGitHub } from "./github.js";
@@ -37,6 +38,7 @@ import { identity, linkOwner, stdioExchange } from "./link.js";
 import { listMemory } from "./memory.js";
 import { cloudRequest, cloudTransport, initMode, keepAwake, modes } from "./modes.js";
 import { firstRun, macPath } from "./onboarding.js";
+import { readiness, timeline } from "./perspective.js";
 import { status } from "./router.js";
 import { halt, permissions, unlock } from "./safety.js";
 import { execution, imageId, runnerImage } from "./sandbox.js";
@@ -150,7 +152,10 @@ cli
   .command("connect <alias>")
   .description("Run the Mac worker with a trusted SSH host alias")
   .action((host) => serve(db, host));
-cli.command("exchange", { hidden: true }).action(() => stdioExchange(db));
+cli
+  .command("exchange", { hidden: true })
+  .option("--device <name>")
+  .action((o) => stdioExchange(db, o.device));
 cli
   .command("channel <name>")
   .action((name) => serve(db, undefined, channelAdapter(db, channels.parse(name))));
@@ -263,6 +268,14 @@ cli.command("stop").action(() => {
   db.put("meta", "stop", true);
   print("Shutdown requested");
 });
+cli
+  .command("readiness")
+  .description("Show observed setup milestones without contacting providers")
+  .action(() => {
+    print("This profile · recorded milestones, not a live health check");
+    for (const item of readiness(db))
+      print(item.observed ? `✓ ${item.label}` : `· ${item.label} — ${item.next}`);
+  });
 cli.command("status").action(() => print(status(db)));
 cli
   .command("usage")
@@ -275,6 +288,19 @@ cli.command("logs [id]").action((id) => {
   for (const row of db.logs(id).reverse()) print(JSON.stringify(row));
 });
 cli.command("demo").action(() => demo(db));
+const plugins = cli.command("plugin");
+plugins
+  .command("install <name> <file>")
+  .option("--confirm <hash>")
+  .action((name, path, o) => print(installPlugin(db, name, path, o.confirm)));
+plugins.command("remove <name>").action((name) => removePlugin(db, name));
+plugins
+  .command("list")
+  .action(() => print(db.all("plugin").map(({ name, hash }) => ({ name, hash }))));
+cli
+  .command("timeline <project>")
+  .option("--search <words>")
+  .action((p, o) => print(timeline(db, p, o.search)));
 cli.command("memories").action(() => print(listMemory(db)));
 cli
   .command("checkpoints [id]")

@@ -51,7 +51,19 @@ try {
     .getByText("Which pricing experiment comes first?")
     .waitFor({ timeout: 3000 });
   await shot("history");
-  await click("Close");
+  await page.getByText("Link to a project timeline").click();
+  await page.selectOption("#chatProject select", "atlas");
+  await click("Update timeline");
+  await page.locator("#chatProject").waitFor({ state: "hidden" });
+  await click("Activity");
+  await page.selectOption("#timeline select", "atlas");
+  await page.fill("#timeline input[name=query]", "pricing experiment");
+  await click("Search timeline");
+  await page
+    .locator("#eventsFound")
+    .getByText(/pricing experiment/)
+    .waitFor({ timeout: 4000 });
+  await shot("timeline");
   for (const x of ["Projects", "Activity", "Safety", "Setup", "Tasks"]) {
     await click(x);
     await shot(x.toLowerCase());

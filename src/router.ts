@@ -1,4 +1,5 @@
 import { Capacity, day, mode, Unavailable, usage } from "./auth.js";
+import { compareVersions } from "./checkpoints.js";
 import { completionRequest, type Part, propose, readOnly } from "./chief.js";
 import { chatHelp, routeChat } from "./conversations.js";
 import { desk } from "./desk.js";
@@ -10,6 +11,7 @@ import { insights } from "./insights.js";
 import { metrics, privacy } from "./intelligence.js";
 import { routeMac } from "./link.js";
 import { memoryControl } from "./memory.js";
+import { coordinate } from "./outcomes.js";
 import { safetyControl } from "./safety.js";
 import { current, describe, details, move, queue, stop } from "./state.js";
 import {
@@ -21,6 +23,7 @@ import {
   ref,
   type Store,
   type Task,
+  uid,
 } from "./store.js";
 import { reviewedPatch } from "./workspace.js";
 
@@ -84,7 +87,7 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
   const show = (t: Task) => reply(describe(t), t);
   if (/^help$/i.test(s))
     return reply(
-      `${chatHelp}\n${help}\nTry “search pricing”, “handoff C-ID to Claude | Review”, “briefing” or “emergency stop”. Send “workflow”, “memory” or “templates” for subscription workflows.`,
+      `${chatHelp}\n${help}\nTry “search pricing”, “handoff C-ID to Claude | Review”, “briefing” or “emergency stop”. Try “inbox”, “Get PROJECT ready for launch”, “suggested notes”, “timeline PROJECT” or “devices”. Send “workflow”, “memory” or “templates” for subscription workflows.`,
     );
   if (/\b(usage|quota|spent|how much|close to (?:its |the )?limit)\b/i.test(s))
     return reply(usage(db));
@@ -145,6 +148,7 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
           t.write &&
           !t.reviewer &&
           !t.reviewOf &&
+          !t.outcome &&
           !t.automation &&
           t.files.length,
       );
@@ -309,7 +313,7 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     agent !== t.agent &&
     /\b(?:claude|codex)\b/i.test(s)
   ) {
-    if (t.reviewOf || t.reviewer || t.automation)
+    if (t.reviewOf || t.reviewer || t.outcome || t.automation)
       return reply(
         "This workflow pins the provider. Cancel and create a new workflow to change it.",
       );
@@ -371,7 +375,11 @@ function route(db: Store, m: Message, part: Part, bound?: Ref) {
     return show(t);
   }
   if (t.state === "capacity")
-    return reply(`Wait for capacity, resume by ID or reassign ${t.id} to another agent.`);
+    return reply(
+      t.outcome || t.reviewer || t.reviewOf || t.automation
+        ? `This workflow pins the provider. Wait for capacity or pause ${t.id}.`
+        : `Wait for capacity, resume by ID or reassign ${t.id} to another agent.`,
+    );
   if (/^changes$/i.test(s))
     return reply(`Reply in this thread with your instructions for ${t.id}.`, t);
   if (
@@ -455,7 +463,8 @@ function shareVisuals(db: Store, id: string) {
 }
 // New shortcuts use the exact decision from the clicked message. Never infer consent from text.
 function shortcut(db: Store, m: Message, demo: boolean) {
-  if (!m.ref || !["later", "visuals", "opinion", "switch"].includes(m.text)) return false;
+  if (!m.ref || !["later", "visuals", "opinion", "switch", "compare", "previous"].includes(m.text))
+    return false;
   const t = current(db, m.ref);
   const d = db.get("decision", key(m.ref));
   if (
@@ -472,7 +481,27 @@ function shortcut(db: Store, m: Message, demo: boolean) {
   }
   const p = db.get("project", t.project);
   const other = t.agent === "claude" ? "codex" : "claude";
-  if (m.text === "later") {
+  if (["compare", "previous"].includes(m.text) && t.state === "review") {
+    if (m.text === "compare") db.notify(compareVersions(db, t.id));
+    else {
+      const list = db.all("checkpoint").filter((c) => c.task === t.id);
+      const prior = list.at(-2);
+      if (!prior || !p || p.paused || list.at(-1)?.hash !== t.fingerprint)
+        throw Error("No matching previous copy.");
+      const code = uid().replaceAll("-", "").slice(0, 12);
+      db.put("meta", `restore:${code}`, {
+        id: prior.id,
+        source: key(t),
+        version: p.updated,
+        epoch: db.meta("halt-epoch"),
+        expires: Date.now() + 300000,
+      });
+      db.notify(
+        `Restore ${prior.id} from ${t.id} to a separate worktree? No existing checkout will change. Send restore copy ${code} within five minutes.`,
+        { restoreCode: code },
+      );
+    }
+  } else if (m.text === "later") {
     const receipt = `later:${key(t)}`;
     if (d.expires <= Date.now() + 3600000)
       db.notify("This decision expires within the hour. Review it now.");
@@ -491,6 +520,7 @@ function shortcut(db: Store, m: Message, demo: boolean) {
     (t.write && !p.writes) ||
     t.reviewer ||
     t.reviewOf ||
+    t.outcome ||
     t.automation ||
     t.mode !== "subscription" ||
     mode(t.agent) !== "subscription" ||
@@ -527,6 +557,15 @@ export async function handle(db: Store, m: Message, demo = false) {
     })
   )
     return;
+  if (!m.ref && m.thread && db.meta(`worker-chat:${m.thread}`)) {
+    db.tx(() => {
+      if (!db.meta(`done:${m.id}`)) {
+        routeMac(db, m);
+        db.put("meta", `done:${m.id}`, true);
+      }
+    });
+    return;
+  }
   if (m.ref) {
     try {
       if (
@@ -559,6 +598,25 @@ export async function handle(db: Store, m: Message, demo = false) {
       });
     }
     return;
+  }
+  if (!m.thread && !m.ref) {
+    try {
+      if (
+        db.tx(() => {
+          if (db.meta(`done:${m.id}`)) return true;
+          if (!coordinate(db, m, demo)) return false;
+          db.put("meta", `done:${m.id}`, true);
+          return true;
+        })
+      )
+        return;
+    } catch (e) {
+      db.tx(() => {
+        db.notify(errorText(e));
+        db.put("meta", `done:${m.id}`, true);
+      });
+      return;
+    }
   }
   if (await externalControl(db, m, demo)) return;
   const follow = /^continue\s+(R-[a-f0-9]{8})\s*\|\s*([\s\S]+)$/i.exec(m.text.trim());

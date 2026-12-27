@@ -29,3 +29,12 @@
 - [x] Scheduling, receipt, fixture integration and cloud forwarding checks
 - [ ] Real subscription pair, representative projects and account billing audit
 - [ ] Validate optional providers, bot platforms, GitHub draft delivery and transcription on target devices
+
+## Outcomes and private routing
+
+- [ ] On a fresh personal profile, verify the wizard’s setup milestones against an actual paired DM, local subscription logins and a disposable practice project. Time the cold install separately from the warm start.
+- [ ] Verify the audit, separate implementation approval, independent review and acceptance on an isolated fixture. Change the project, stop Relay and replay an old button. Confirm no second dispatch.
+- [ ] Preview a handoff, change the source chat and confirm rejection. Check that a saved suggestion is private and editing removes grants.
+- [ ] Confirm each named machine sees only its queue. Take one offline, reply to its chat thread and verify the request waits. Remove its key and confirm rejected access.
+- [ ] Inspect each optional source with test-only credentials. Verify request scopes, redirects, redaction, failed access and disconnect behavior. Exercise an offline sandbox module and confirm it cannot access the project or network.
+- [ ] Run `pnpm docs:build` and `pnpm test:ui`. Verify mobile navigation, keyboard search and all manual instructions before publishing.

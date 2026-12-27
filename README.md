@@ -2,11 +2,23 @@
 
 # Relay
 
-**Developer alpha · 0.6.0-alpha.1** &nbsp; [60-second tour](docs/media/relay-tour.mp4) · [Setup guide](docs/controls.md) · [Release status](docs/release.md) · [Roadmap](ROADMAP.md)
+**Developer alpha · 0.6.0-alpha.1** &nbsp; [60-second tour](docs/media/relay-tour.mp4) · [Field guide](docs/field-guide.md) · [Setup guide](docs/controls.md) · [Release status](docs/release.md) · [Roadmap](ROADMAP.md)
 
 **One Slack DM for Codex, Claude Code, OpenAI and Claude.** Choose whether to keep your Mac awake or let Cloudflare handle Slack while it sleeps.
 
 ![Relay DM showing project updates for Atlas and Folio alongside recent Codex and Claude Code chats](docs/media/guided-demo.png)
+
+## Take a project from chat to review
+
+In a paired DM, try `Get Oak ready for launch by Friday`. Relay prepares an audit plan for a registered writable project. Inspect the plan, accept the audit, then approve a separate isolated change. The second subscription worker reviews eligible patches. Dates are guidance. You control acceptance and publishing.
+
+- Ask `What happened while I was away?` or `inbox` for the latest decisions and recorded risks.
+- Send `handoff C-ID to codex on Oak | Implement the layout` to preview a chat excerpt before authorizing project work.
+- Review suggested notes in Memory. Search `timeline oak | checkout` or open Activity. Run `relay readiness` for observed setup progress.
+- Use `devices` and `on studio | status` with separately authenticated workers. A sleeping machine queues work until it reconnects.
+- Connect optional read-only sources in Setup or build an offline Docker plugin using [the example](sdk/sandbox.mjs).
+
+See the [field guide](docs/field-guide.md) for permissions, billing and step-by-step examples.
 
 ### From your phone
 
@@ -20,7 +32,9 @@ Opening Home and looking up chats use no model allowance. New forms use subscrip
 
 ### A day with Relay
 
-Try **Overview → Diagnose and repair** to check sign-ins, Slack and Docker. **Setup → Personal preferences** controls notifications and optional extra approval.\n\nIn the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Use **Find repositories** to scan a parent folder. Choose [**Draft task**](docs/mac-wizard.md#start-a-task-from-your-mac) to send a preview to your Slack DM. Try **Suggest workflow** before sending to choose a subscription and access level. Start a read-only task there, request approval for changes, or dismiss it. [Track delivery](docs/mac-wizard.md#track-or-withdraw-a-slack-draft) or withdraw an unstarted request in **Tasks → Slack drafts**.
+Try **Overview → Diagnose and repair** to check sign-ins, Slack and Docker. **Setup → Personal preferences** controls notifications and optional extra approval.
+
+In the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Use **Find repositories** to scan a parent folder. Choose [**Draft task**](docs/mac-wizard.md#start-a-task-from-your-mac) to send a preview to your Slack DM. Try **Suggest workflow** before sending to choose a subscription and access level. Start a read-only task there, request approval for changes, or dismiss it. [Track delivery](docs/mac-wizard.md#track-or-withdraw-a-slack-draft) or withdraw an unstarted request in **Tasks → Slack drafts**.
 
 Open **Context** to give the project a short alias such as *website*. Then try these messages in your paired Slack DM.
 
@@ -47,7 +61,7 @@ The [Mac setup wizard](docs/mac-wizard.md) checks your clients, offers a private
 
 Open [the interactive demo](ui/demo/index.html) in a browser from a local checkout. Choose **New chat → Test strategy → Start chat**. While you chat, Relay flags a bug in Folio. Open the update, try dark mode, then use **DM** to return to your conversation. To see two agents collaborate, choose **Atlas → Approve & run** and try changing the cart quantity. Messages and agents are simulated. The examples and checks run in your browser.
 
-Run `pnpm demo:build` for a self-contained HTML file at `dist/Relay-demo.html`. For a local web preview, run `pnpm demo:web` and open http://localhost:3000. This serves only static demo assets. See [demo boundaries](docs/controls.md#guided-demo).
+Run `pnpm docs:build` to generate the searchable offline guide at `dist/Relay-guide.html`. Run `pnpm demo:build` for a self-contained HTML file at `dist/Relay-demo.html`. For a local web preview, run `pnpm demo:web` and open http://localhost:3000. This serves only static demo assets. See [demo boundaries](docs/controls.md#guided-demo).
 
 To tour the full application from the source directory with Node 24.14+ run
 

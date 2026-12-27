@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { day } from "./auth.js";
+import { readSource, runPlugin } from "./connectors.js";
 import { github } from "./github.js";
 import { type Message, redact, type Store } from "./store.js";
 
@@ -46,10 +47,13 @@ function invoke(
 }
 async function extension(db: Store, text: string) {
   const match =
-    /^ask (local|gemini-paid|plugin [a-z][a-z0-9-]{0,31})\s*\|\s*([\s\S]{1,4000})$/i.exec(text);
+    /^ask (local|gemini-paid|(?:sandbox|plugin) [a-z][a-z0-9-]{0,31})\s*\|\s*([\s\S]{1,4000})$/i.exec(
+      text,
+    );
   if (!match || redact(text) !== text || text.includes("[redacted]"))
     return "Use ask local | question, or ask plugin NAME | question.";
   const [, name, prompt] = match;
+  if (name.startsWith("sandbox ")) return runPlugin(db, name.slice(8), prompt);
   if (name === "local") {
     const model = process.env.RELAY_OLLAMA_MODEL;
     if (!model || !/^[\w.:-]+$/.test(model) || /cloud/i.test(model))
@@ -137,7 +141,9 @@ export async function externalControl(db: Store, m: Message, demo: boolean) {
   if (
     m.ref ||
     m.thread ||
-    !/^(?:github\b|ask (?:local|gemini(?:-paid)?|plugin)\b)/i.test(m.text.trim())
+    !/^(?:github\b|read (?:vercel|figma|linear|notion|calendar|sentry|posthog)\b|ask (?:local|gemini(?:-paid)?|plugin|sandbox)\b)/i.test(
+      m.text.trim(),
+    )
   )
     return false;
   const isGit = /^github\b/i.test(m.text.trim());
@@ -159,7 +165,9 @@ export async function externalControl(db: Store, m: Message, demo: boolean) {
       ? "External integrations are disabled in the demo."
       : isGit
         ? await github(db, m)
-        : await extension(db, m.text.trim());
+        : /^read /i.test(m.text.trim())
+          ? await readSource(db, m.text.trim().toLowerCase())
+          : await extension(db, m.text.trim());
   } catch {
     result = isGit
       ? "GitHub request unavailable or delivery uncertain. Check binding, approvals, base, permissions and remote state before retrying."

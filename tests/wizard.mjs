@@ -382,6 +382,50 @@ try {
     await page.fill("#editNote textarea", "Second preference");
     await page.locator("#editNote button").click();
     await page.getByText("Second preference").waitFor();
+    await button("Workflows");
+    await page.fill("#planOutcome textarea", "Improve mobile navigation for launch");
+    await button("Send plan to Slack");
+    await page
+      .locator("#planOutcome")
+      .locator("..")
+      .getByText("Proposed", { exact: true })
+      .waitFor({ timeout: 4000 });
+    assert.equal(clean.all("outcome").length, 1);
+    assert.match(clean.all("notice").at(-1).choice.command, /^start outcome G-/);
+    await button("Setup");
+    await page.getByText("Read-only sources", { exact: true }).click();
+    await page.getByRole("button", { name: "Choose resource" }).first().click();
+    await page.fill("#connectSource [name=resource]", "fixture");
+    await button("Save read permission");
+    await page.locator("#connectSource").waitFor({ state: "hidden" });
+    assert.equal(clean.all("connection")[0]?.resource, "fixture");
+    await page.getByText("Read-only sources", { exact: true }).click();
+    await button("Disconnect");
+    await page.getByText("Disconnected. Revoke the credential separately.").waitFor();
+    assert.equal(clean.all("connection").length, 0);
+    const chat = {
+      id: "C-123abc45",
+      provider: "claude-code",
+      title: "Website concept",
+      updated: Date.now(),
+    };
+    clean.put("conversation", chat.id, chat);
+    clean.put("turn", "fixture", {
+      id: "fixture",
+      conversation: chat.id,
+      text: "Use wider margins",
+      answer: "Use 32px.",
+      state: "done",
+      at: chat.updated,
+    });
+    await button("Chats");
+    await page.fill("#search", "Website concept");
+    await page.locator("#results button").first().click();
+    await page.getByText("Turn this chat into a project task").click({ timeout: 10000 });
+    await page.fill("#handoffTask textarea", "Implement the agreed margins");
+    await button("Send preview to Slack");
+    await page.locator("#handoffTask").waitFor({ state: "hidden" });
+    assert.match(clean.all("notice").at(-1).choice.command, /^prepare change /);
     assert.deepEqual(errors, []);
   } finally {
     prefs.server.close();

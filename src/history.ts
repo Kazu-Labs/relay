@@ -64,9 +64,10 @@ export function forget(db: Journal, id: string) {
     if (n.conversation === id || n.text.includes(id)) remove.run("notice", n.id);
   db.db
     .prepare(
-      "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%') AND json_extract(value,'$.id')=?",
+      "DELETE FROM records WHERE kind='meta' AND (id LIKE 'transfer:%' OR id LIKE 'handoff:%' OR id LIKE 'forget:%') AND json_extract(value,'$.id')=?",
     )
     .run(id);
+  remove.run("meta", `chat-project:${id}`);
   remove.run("conversation", id);
   db.log("forgotten", id);
   return true;
@@ -78,7 +79,7 @@ export function prune(db: Journal, now = Date.now()) {
     db.put("meta", "prune-next", now + 3600000);
     db.db
       .prepare(
-        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%' OR id LIKE 'form:%' OR id LIKE 'restore:%') AND json_extract(value,'$.expires')<?",
+        "DELETE FROM records WHERE kind='meta' AND (id LIKE 'intent:%' OR id LIKE 'transfer:%' OR id LIKE 'handoff:%' OR id LIKE 'forget:%' OR id LIKE 'grant:%' OR id LIKE 'voice:%' OR id LIKE 'publish:%' OR id LIKE 'form:%' OR id LIKE 'restore:%') AND json_extract(value,'$.expires')<?",
       )
       .run(now);
     if (!Number.isInteger(days) || days < 1) return;
