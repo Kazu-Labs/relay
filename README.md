@@ -34,6 +34,8 @@ Opening Home and looking up chats use no model allowance. New forms use subscrip
 
 Try **Overview → Diagnose and repair** to check sign-ins, Slack and Docker. **Setup → Personal preferences** controls notifications and optional extra approval.
 
+Choose [**New chat**](docs/mac-wizard.md#chat-from-your-mac) on your Mac to ask Codex or Claude Code a question. The answer appears on your Mac and in your paired Slack DM. Reply in either place. If the conversation stops, open **Tasks → Needs you** to inspect the waiting message alongside project decisions. API chats are read-only in the Mac dashboard.
+
 In the Mac dashboard, open **Projects → Choose folder… → Review setup** or clone a trusted public GitHub repository. Check the proposed commands and add the project read-only. Choose **Checks → Run checks** to try the tests and browser steps in Docker without spending subscription allowance. Use **Find repositories** to scan a parent folder. Choose [**Draft task**](docs/mac-wizard.md#start-a-task-from-your-mac) to send a preview to your Slack DM. Try **Suggest workflow** before sending to choose a subscription and access level. Start a read-only task there, request approval for changes, or dismiss it. [Track delivery](docs/mac-wizard.md#track-or-withdraw-a-slack-draft) or withdraw an unstarted request in **Tasks → Slack drafts**.
 
 Open **Context** to give the project a short alias such as *website*. Then try these messages in your paired Slack DM.

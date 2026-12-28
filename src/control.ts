@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
 import { budget, chatConfig, mode, usage } from "./auth.js";
+import { heldChats, pendingTurns } from "./chat-core.js";
+import { changeChat, chatAccess, chatView } from "./chat-desk.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
 import { bindSource, catalog } from "./connectors.js";
 import { priorities } from "./desk.js";
@@ -61,6 +63,7 @@ export function running(db: Store) {
   }
 }
 export function snapshot(db: Store, demo = false) {
+  const queue = pendingTurns(db);
   const alive = running(db);
   const configFile = join(db.root, ".env");
   const env = existsSync(configFile) ? dotenv.parse(readFileSync(configFile)) : {};
@@ -205,6 +208,8 @@ export function snapshot(db: Store, demo = false) {
           agent,
         }),
       ),
+    chatAccess: chatAccess(db, demo),
+    heldChats: heldChats(db, queue),
     decisions: priorities(db).map((t) => ({ id: t.id, why: adviceFor(t) })),
     suggestions: suggestions(db),
     alerts: signals(db),
@@ -226,10 +231,11 @@ export function snapshot(db: Store, demo = false) {
     chats: search(db, "")
       .slice(0, 50)
       .map((c) => ({ ...c, project: db.meta(`chat-project:${c.id}`) })),
-    turns: db
-      .all("turn")
-      .filter((x) => !["discarded", "done"].includes(x.state))
-      .map((t) => ({ id: t.conversation, state: t.state })),
+    turns: queue.map((t) => ({
+      id: t.conversation,
+      project: db.meta<string>(`chat-project:${t.conversation}`),
+      state: t.state,
+    })),
     drafts: demo ? [] : draftFeed(db, notices),
     unknown: notices.filter((n) => n.status === "unknown" || n.launch?.receipt === "unknown")
       .length,
@@ -410,6 +416,16 @@ async function operation(
   signal: AbortSignal,
 ) {
   if (action === "status") return snapshot(db, demo);
+  if (action === "chatView") {
+    const v =
+      typeof input === "string"
+        ? { id: input, stamp: undefined }
+        : z.object({ id: z.string(), stamp: z.string().optional() }).parse(input);
+    const chat = chatView(db, v.id, demo);
+    return chat.stamp === v.stamp ? null : chat;
+  }
+  if (action === "changeChat")
+    return changeChat(db, input, demo, demo || snapshot(db).link === "connected");
   if (action === "editNote") {
     const v = z
       .object({ id: z.string(), text: z.string(), revision: z.coerce.number() })

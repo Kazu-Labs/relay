@@ -1,6 +1,6 @@
 import type { App, types } from "@slack/bolt";
 import { mode } from "./auth.js";
-import { routeChat } from "./chat-core.js";
+import { heldChats, routeChat } from "./chat-core.js";
 import { readOnly } from "./chief.js";
 import { focus, priorities } from "./desk.js";
 import { decideDraft } from "./drafts.js";
@@ -45,7 +45,6 @@ const actions = (...elements: types.Button[]): types.ActionsBlock => ({
 });
 const agentName = (a: Agent) => (a === "claude" ? "Claude Code" : "Codex");
 const short = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 110);
-const attention = ["input", "approval", "capacity", "recovery", "failed", "review"];
 const labels: Partial<Record<Task["state"], string>> = {
   input: "Question",
   approval: "Needs approval",
@@ -77,24 +76,24 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
     .all("task")
     .filter((t) => !["canceled", "accepted"].includes(t.state))
     .sort((a, b) => b.updated - a.updated);
-  const needs = tasks.filter(
+  const needs = priorities(db);
+  const ids = new Set(needs.map((t) => t.id));
+  const active = tasks.filter(
     (t) =>
-      attention.includes(t.state) &&
-      !(
-        t.reviewer &&
-        t.state === "review" &&
-        !reviewed(db, t) &&
-        ["queued", "running"].includes(db.get("task", t.reviewedBy || "")?.state || "")
-      ),
+      !ids.has(t.id) &&
+      !(t.reviewOf && t.state === "review") &&
+      !db.get("project", t.project)?.paused,
   );
-  const active = tasks.filter((t) => !needs.includes(t));
+  const held = new Map(heldChats(db).map((c) => [c.id, c]));
   const working = active.filter((t) => t.state !== "paused"),
     paused = active.filter((t) => t.state === "paused");
   const completed = db
     .all("task")
     .filter((t) => t.state === "accepted" && !t.reviewOf)
     .sort((a, b) => b.updated - a.updated);
-  const chats = db.all("conversation").sort((a, b) => b.updated - a.updated);
+  const chats = db
+    .all("conversation")
+    .sort((a, b) => Number(held.has(b.id)) - Number(held.has(a.id)) || b.updated - a.updated);
   const releases = db
     .all("task")
     .filter(
@@ -177,7 +176,13 @@ export function homeBlocks(db: Store, page = 0): types.KnownBlock[] {
         : c.provider === "codex"
           ? "Codex"
           : `${c.provider} · paid API`;
-    blocks.push(row(`${short(c.title)}\n${label}`, button("resume", "Continue", c.id)));
+    const stopped = held.get(c.id);
+    blocks.push(
+      row(
+        `${short(c.title)}\n${label}${stopped ? ` · ${stopped.why}` : ""}`,
+        button("resume", stopped ? "Inspect" : "Continue", c.id),
+      ),
+    );
   }
   if (slice(projects).length) blocks.push(header("Projects"));
   for (const p of slice(projects))
@@ -666,6 +671,11 @@ export function bindHome(app: App, db: Store) {
       } else if (name === "resume") {
         const c = db.get("conversation", value);
         if (!c) return db.notify("That conversation is no longer available.");
+        const stopped = heldChats(db).find((x) => x.id === c.id);
+        if (stopped)
+          return db.notify(
+            `${short(c.title)} · ${c.id}\n${stopped.why}\nOpen Chats on your Mac to inspect the waiting message. In the main DM, “retry ${c.id}” may send it twice. “discard ${c.id}” skips it and allows later messages to run.`,
+          );
         const last = db.all("turn").findLast((t) => t.conversation === c.id && t.state === "done");
         const billing =
           c.provider === "codex" || c.provider === "claude-code" ? "subscription" : "paid API";
@@ -939,6 +949,10 @@ export function cards(db: Store, n: Notice): types.KnownBlock[] | undefined {
     );
   for (const id of n.projects ?? [])
     list.push(row(project(id), button("focus", "Open project", id)));
+  for (const id of n.choices ?? []) {
+    const c = db.get("conversation", id);
+    if (c) list.push(row(short(c.title), button("resume", "Inspect chat", id)));
+  }
   for (const id of n.taskChoices ?? []) {
     const t = db.get("task", id.split(":")[0]);
     if (t && key(t) === id)

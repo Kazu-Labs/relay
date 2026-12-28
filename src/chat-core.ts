@@ -31,6 +31,7 @@ export type Turn = {
   state: "queued" | "running" | "capacity" | "uncertain" | "blocked" | "done" | "discarded";
   answer?: string;
   at: number;
+  attempt?: number;
 };
 export const chatHelp =
   "Send “new Codex Trip | Plan a weekend” or use Claude Code, ChatGPT or Claude. ChatGPT and Claude require paid APIs. Reply in the Slack thread or send “continue Trip | Make it shorter”. Send “conversations” to switch.";
@@ -165,9 +166,7 @@ export function routeChat(db: Store, m: Message, demo: boolean) {
   if (op) {
     if (!first || ["queued", "running"].includes(first.state))
       return say(`No stopped turn for ${c.id}`);
-    first.state = op === "retry" ? "queued" : "discarded";
-    db.put("turn", first.id, first);
-    db.log(`chat-${op}`, c.id, { id: first.id });
+    resolveTurn(db, first, op === "retry" ? "retry" : "discard");
     return say(`${c.id} · ${first.state}`);
   }
   if (!prompt) return say(chatHelp);
@@ -180,6 +179,18 @@ export function routeChat(db: Store, m: Message, demo: boolean) {
       return say(e instanceof Unavailable ? e.message : "Check chat configuration.");
     }
   if (start && db.get("conversation", c.id)) return say("ID already in use. Please send again.");
+  queueMessage(db, c, m, prompt, !!(start || first));
+  return true;
+}
+// Call with the owner's receipt transaction open. Dashboard text is always literal.
+export function queueMessage(
+  db: Store,
+  c: Conversation,
+  m: Message,
+  prompt: string,
+  announce: boolean,
+) {
+  if (db.get("turn", m.id)) throw Error("Message already recorded. Refresh your chat.");
   c.updated = Date.now();
   db.put("conversation", c.id, c);
   db.put("turn", m.id, {
@@ -192,9 +203,46 @@ export function routeChat(db: Store, m: Message, demo: boolean) {
   });
   if (m.ts && !m.thread) db.put("meta", `chat-ts:${m.ts}`, c.id);
   db.log("chat-queued", c.id, { id: m.id, provider: c.provider });
-  if (start || first) post(db, c, "Queued. Reply in this thread or use the ID.", m.thread);
-  return true;
+  if (announce) post(db, c, "Queued. Reply in this thread or use the ID.", m.thread);
 }
+
+// Keep the query aligned with the partial outstanding_turns index.
+export function pendingTurns(db: Store): Turn[] {
+  return db.db
+    .prepare(
+      "SELECT value FROM records WHERE kind='turn' AND json_extract(value,'$.state') NOT IN ('done','discarded') ORDER BY rowid",
+    )
+    .all()
+    .map((row) => JSON.parse(String(row.value)));
+}
+
+export function heldChats(db: Store, queue = pendingTurns(db)) {
+  const first = new Map<string, Turn>();
+  for (const t of queue) if (!first.has(t.conversation)) first.set(t.conversation, t);
+  return [...first.values()].flatMap((t) => {
+    const c = db.get("conversation", t.conversation);
+    if (!c || t.state === "running" || t.state === "queued") return [];
+    const why =
+      t.state === "uncertain"
+        ? "Delivery uncertain. Check the provider before retrying."
+        : t.state === "capacity"
+          ? "Waiting for capacity. Retry when available."
+          : "Check the login and session before retrying.";
+    return [{ id: c.id, title: c.title, provider: c.provider, state: t.state, why, at: t.at }];
+  });
+}
+export function resolveTurn(db: Store, t: Turn, action: "retry" | "discard") {
+  if (
+    !["blocked", "capacity", "uncertain"].includes(t.state) ||
+    db.meta("halt") ||
+    db.meta("revoked")
+  )
+    throw Error("Chat no longer available for this action.");
+  t.state = action === "retry" ? "queued" : "discarded";
+  db.put("turn", t.id, t);
+  db.log(`chat-${action}`, t.conversation, { id: t.id });
+}
+
 function stopped(db: Store, t: Turn, reason: string) {
   db.put("turn", t.id, t);
   db.log(`chat-${t.state}`, t.conversation, { id: t.id });
@@ -226,18 +274,14 @@ export class ChatQueue {
       return;
     }
     const seen = new Set<string>();
-    for (const row of this.db.db
-      .prepare(
-        "SELECT value FROM records WHERE kind='turn' AND json_extract(value,'$.state') NOT IN ('done','discarded') ORDER BY rowid",
-      )
-      .all()) {
+    for (const t of pendingTurns(this.db)) {
       if (this.active.size >= slots) break;
-      const t: Turn = JSON.parse(String(row.value));
       if (seen.has(t.conversation)) continue;
       seen.add(t.conversation);
       if (t.state !== "queued" || this.active.has(t.conversation)) continue;
       const abort = new AbortController();
       t.state = "running";
+      t.attempt = (t.attempt ?? 0) + 1;
       const claimed = this.db.tx(() => {
         if (this.db.meta("halt") || this.db.get("turn", t.id)?.state !== "queued") return false;
         this.db.put("turn", t.id, t);

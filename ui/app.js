@@ -8,6 +8,9 @@ const escapeText = (x) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const glyphs = {
+  Next: "m9 6 6 6-6 6",
+  Plus: "M5 12h14M12 5v14",
+  Send: "M4 12h16m-7-7 7 7-7 7",
   Memory: "M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v18M11 8h6M11 12h4",
   Workflows: "M3 3h6v6H3zM15 15h6v6h-6zM9 6h6a3 3 0 0 1 3 3v6M6 9v9h9",
   Overview: "M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z",
@@ -85,8 +88,7 @@ const draftLabels = {
   confirmed: "Task created",
 };
 const needsDraft = (d) => d.open && ["posted", "unknown", "changed"].includes(d.state);
-function draftsPanel(compact = false) {
-  const drafts = data.drafts ?? [];
+function draftsPanel(compact = false, drafts = data.drafts ?? []) {
   const rows = compact ? drafts.filter((d) => d.open).slice(0, 3) : drafts;
   if (!rows.length) return "";
   const row = (d) => {
@@ -144,17 +146,179 @@ const taskRows = (rows) =>
     .join("") || "<p>No tasks here yet.</p>";
 const providerList = () =>
   `<article class="providers"><div class="spread"><h2>Providers</h2>${act("Check logins", "doctor", "", "link")}</div>${data.providers.map((p) => `<div class="row"><span class="grow"><b>${p.label}</b><small>${escapeText(p.method === "API" ? "API" : `CLI · ${p.method}`)}${p.quota ? ` · ${escapeText(p.quota)}` : ""}</small></span><span class="muted">${escapeText(p.status)}</span></div>`).join("")}</article>`;
-const chatRows = (rows) =>
-  rows
-    .map((c) =>
-      act(
-        `<span class="grow"><b>${escapeText(c.title)}</b><small>${escapeText(c.excerpt)}</small></span>${badge(c.provider)} <code>${escapeText(c.id)}</code>`,
-        "history",
-        c.id,
-        "row",
-      ),
-    )
-    .join("") || "<p>No matches.</p>";
+const chatName = (provider) =>
+  ({
+    codex: "Codex",
+    "claude-code": "Claude Code",
+    chatgpt: "ChatGPT",
+    claude: "Claude",
+    chief: "Chief of Staff",
+  })[provider] || "Chat";
+const subscription = (p) => p === "codex" || p === "claude-code";
+const chatReady = () => data.demo || (data.chatAccess.paired && data.link === "connected");
+function chatEntry(c) {
+  const held = data.heldChats.find((h) => h.id === c.id);
+  const state = held?.state ?? data.turns.find((t) => t.id === c.id)?.state;
+  const name = data.projects.find((p) => p.id === c.project)?.name;
+  return act(
+    `<span class="icon ${c.provider.startsWith("claude") ? "warm" : ""}">${icon("Chats")}</span><span class="grow"><b>${escapeText(c.title)}</b><small>${chatName(c.provider)} · ${subscription(c.provider) ? "Subscription" : "Paid API"}${name ? ` · ${escapeText(name)}` : ""}</small><span class="excerpt">${escapeText(held?.why || c.excerpt)}</span></span>${state ? badge(state) : `<time>${when(c.at)}</time>`}`,
+    "history",
+    c.id,
+    "row conversation",
+  );
+}
+const chatRows = (rows) => rows.map(chatEntry).join("") || "<p>No matching conversations.</p>";
+const newChatButton = () => act(`${icon("Plus")} New chat`, "newChat", "", "primary");
+function composer(chat) {
+  if (chat && !subscription(chat.provider))
+    return "<p>API conversation · Read here or continue in Slack with your configured API.</p>";
+  if (data.locked || data.revoked)
+    return `<p>Dispatch locked. Check Safety before messaging.</p>${act("Open Safety", "nav", "Safety")}`;
+  if (!chatReady())
+    return (
+      "<p>Connect Relay to your paired Slack DM to send messages.</p>" +
+      act("Open Setup", "nav", "Setup")
+    );
+  const providers = data.chatAccess.providers;
+  if (!providers.length || (chat && !providers.includes(chat.provider)))
+    return "<p>Enable subscription mode in Setup to use this chat.</p>";
+  if (chat?.held)
+    return `<div class="held"><b>${chat.state === "uncertain" ? "Delivery uncertain" : chat.state === "capacity" ? "Waiting for capacity" : "Check login or session"}</b><p>${chat.state === "uncertain" ? "Inspect the provider first. Retrying may send the message twice." : "Check the original subscription before retrying."} ${chat.waiting > 1 ? `${chat.waiting - 1} later message(s) waiting.` : ""}</p><small>Stopped message</small><pre>${escapeText(chat.held)}</pre><div class="line">${act("Retry message", "resolveChat", "retry") + act("Skip message", "resolveChat", "discard", "danger")}</div><p role="alert"></p></div>`;
+  if (chat?.waiting)
+    return `<p role="status" class="awaiting">${chat.state === "queued" ? "Queued" : "Waiting for a reply"} · Updating automatically</p>`;
+  return `<form id="sendChat">
+ ${chat ? "" : `<label>Subscription<select name="provider">${providers.map((p) => `<option value="${p}">${chatName(p)}</option>`).join("")}</select></label><label>Title (optional)<input name="title" autocomplete="off" maxlength="80" placeholder="Use the start of your message"></label>`}
+ <label>Message<textarea rows="3" name="text" required maxlength="7400" placeholder="Write a message…" spellcheck="true"></textarea></label>
+ <div class="spread"><small>${data.demo ? "Simulated locally" : "Subscription · Replies also go to Slack"}<br>⌘ / Ctrl + Enter to send</small><button class="primary" type="submit">${chat ? "Send reply" : "Start chat"} ${icon("Send")}</button></div><p role="alert"></p>
+ </form>`;
+}
+function messages(chat) {
+  return (
+    (chat.truncated ? "<small>Showing the latest 60 messages</small>" : "") +
+      chat.lines
+        .map(
+          (l) =>
+            `<div class="message ${l.role === "user" ? "mine" : ""}"><small>${l.role === "user" ? "You" : chatName(chat.provider)}${l.at ? ` · ${when(l.at)}` : ""}${l.state !== "done" ? ` · ${escapeText(l.state)}` : ""}</small><div>${escapeText(l.content)}</div></div>`,
+        )
+        .join("") || "<p>No messages saved on this Mac yet.</p>"
+  );
+}
+function renderChat(chat = null) {
+  const id = chat?.id;
+  modal(`<div id="room" data-id="${escapeText(id)}" data-provider="${escapeText(chat?.provider)}" data-enabled="${chatReady() && !data.locked && !data.revoked}" data-stamp="${chat?.stamp ?? data.chatAccess.stamp}">
+ <h2>${chat ? escapeText(chat.title) : "New chat"}</h2>
+ <small>${chat ? `${chatName(chat.provider)} · ${escapeText(id)}` : "Codex or Claude Code · Chat only, without project tools"}</small>
+ ${chat ? `<div class="messages" tabindex="0" role="log" aria-label="Messages">${messages(chat)}</div>` : ""}
+ <div class="composeArea">${composer(chat)}</div>
+ ${chat ? chatTools(chat) : ""}</div>`);
+  const feed = $("#room .messages");
+  if (feed) feed.scrollTop = feed.scrollHeight;
+  if (chat?.project) $("#chatProject select").value = chat.project;
+  if (!chat) $("#sendChat textarea")?.focus({ preventScroll: true });
+}
+async function syncRoom() {
+  const room = $("#room");
+  if (!room || !$("dialog").open || room.dataset.busy) return;
+  if (!room.dataset.id) {
+    const ready = chatReady() && !data.locked && !data.revoked;
+    const form = room.querySelector("#sendChat");
+    if (!form) {
+      if (ready && room.dataset.enabled !== "true") renderChat();
+      return;
+    }
+    if (room.dataset.stamp !== data.chatAccess.stamp || !ready) {
+      form.querySelector("button").disabled = true;
+      form.querySelector("[role=alert]").textContent = ready
+        ? "The active profile changed. Copy your draft and open a new chat."
+        : "Disconnected or locked. Your draft is still here.";
+      room.dataset.enabled = "false";
+    } else if (room.dataset.enabled === "false") {
+      form.querySelector("button").disabled = false;
+      form.querySelector("[role=alert]").textContent = "";
+      room.dataset.enabled = "true";
+    }
+    return;
+  }
+  const last = room.dataset.stamp;
+  const c = await api("chatView", {
+    id: room.dataset.id,
+    stamp:
+      room.dataset.enabled === String(chatReady() && !data.locked && !data.revoked)
+        ? last
+        : undefined,
+  });
+  if (!c) return;
+  if (!room.isConnected || room.dataset.busy || room.dataset.stamp !== last) return;
+  const area = room.querySelector(".composeArea");
+  const draft = area.querySelector("textarea");
+  const writable = chatReady() && !data.locked && !data.revoked;
+  if (c.stamp === last && room.dataset.enabled === String(writable)) return;
+  room.dataset.enabled = String(writable);
+  if (c.stamp !== last) {
+    const feed = room.querySelector(".messages");
+    const bottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+    feed.innerHTML = messages(c);
+    if (bottom) feed.scrollTop = feed.scrollHeight;
+  }
+  if (draft?.value) {
+    if (!writable || c.waiting || c.stamp !== last || area.querySelector("button").disabled) {
+      area.querySelector("button").disabled = true;
+      area.querySelector("[role=alert]").textContent =
+        "The chat or connection changed. Your draft is still here.";
+      if (!area.querySelector("[data-action=reloadChat]"))
+        area.insertAdjacentHTML(
+          "beforeend",
+          act("Review latest and keep draft", "reloadChat", c.id),
+        );
+    }
+    return;
+  }
+  if (area.contains(document.activeElement) && c.stamp === last) return;
+  room.dataset.stamp = c.stamp;
+  area.innerHTML = composer(c);
+  const handoff = room.querySelector("#handoffTask [name=at]");
+  if (handoff && !room.querySelector("#handoffTask textarea").value) handoff.value = c.at;
+}
+async function sendChat(room, payload) {
+  if (!room || room.dataset.busy) return;
+  const error = room.querySelector("[role=alert]");
+  const buttons = room.querySelectorAll(".composeArea button");
+  const request = room.dataset.request || crypto.randomUUID();
+  room.dataset.request = request;
+  room.dataset.busy = "1";
+  for (const b of buttons) b.disabled = true;
+  const draft = room.querySelector("textarea[name=text]");
+  if (draft) draft.readOnly = true;
+  error.textContent = "Saving…";
+  let saved = false;
+  try {
+    const id = await api("changeChat", { request, stamp: room.dataset.stamp, payload });
+    saved = true;
+    const c = await api("chatView", id);
+    if (room.isConnected && $("dialog").open) renderChat(c);
+    await refresh();
+  } catch (e) {
+    if (!room.isConnected) return;
+    if (saved || e instanceof TypeError || e instanceof SyntaxError) {
+      error.textContent = "Check Chats before sending again. The message may already be queued.";
+      return;
+    }
+    error.textContent = e.message;
+    delete room.dataset.busy;
+    delete room.dataset.request;
+    if (draft) draft.readOnly = false;
+    for (const b of buttons) b.disabled = false;
+  }
+}
+function chatTools(chat) {
+  const id = chat.id;
+  const eligible = data.projects.filter((p) => p.writes && !p.paused);
+  const handoff =
+    !data.demo && data.paired && chat && eligible.length
+      ? `<details><summary>Turn this chat into a project task</summary><p>Send an excerpt of your last request and response to your private Slack DM. Review it there before requesting approval. Confirmed excerpts remain in the task history.</p><form id="handoffTask"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="at" value="${chat.at}"><div class="fields"><label>Project<select name="project">${eligible.map((p) => `<option value="${escapeText(p.id)}" ${chat.project === p.id ? "selected" : ""}>${escapeText(p.name)}</option>`).join("")}</select></label><label>Subscription worker<select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label></div><label>What should change?<textarea name="goal" required maxlength="180" rows="2"></textarea></label><button>Send preview to Slack</button></form></details>`
+      : "";
+  return `${handoff}<details><summary>Link to a project timeline</summary><form id="chatProject"><input type="hidden" name="id" value="${escapeText(id)}"><label>Project<select name="project"><option value="">Unlinked</option>${projectChoices()}</select></label><button>Update timeline</button></form><small>Linking only affects local history. For a reviewed handoff, send handoff ${escapeText(id)} to codex on PROJECT | goal in your DM.</small></details>${act("Delete Relay copy", "forget", id, "danger")}`;
+}
 function reachability(d) {
   if (d.demo) return "";
   const cloud = d.selected === "cloud";
@@ -338,13 +502,172 @@ function noteIdeas() {
     `<p>Based on accepted reports and your own chat messages. Save only what should be remembered.</p>${data.suggestions.map((n) => `<div class="memo"><small>${escapeText(n.category)} · ${escapeText(n.scope)} · ${escapeText(n.source)}</small><p>${escapeText(n.text)}</p><div class="line">${act("Review note", "idea", n.id)}${act("Dismiss", "dismissIdea", n.id, "link")}</div></div>`).join("")}`,
   );
 }
+let taskFilter = "All",
+  taskQuery = "",
+  taskProject = "";
+const views = ["All", "Needs you", "Running", "Queued", "Paused", "Completed"];
 function decisions() {
-  const queue = data.decisions.slice(0, 5).map((x) => {
-    const t = data.tasks.find((t) => t.id === x.id);
-    if (!t) return "";
-    return `<div class="row"><div class="grow"><b>${escapeText(t.project)}</b><button class="link" data-action="detail" data-id="${escapeText(t.id)}">${escapeText(t.label)}</button><small>${escapeText(x.why)}</small></div>${act("Review task", "detail", t.id)}</div>`;
+  const map = new Map(data.tasks.map((t) => [t.id, t]));
+  const queue = data.decisions.slice(0, 5).flatMap(({ id, why }) => {
+    const t = map.get(id);
+    if (!t) return [];
+    const project = data.projects.find((p) => p.id === t.project)?.name ?? t.project;
+    const label =
+      {
+        approval: "Approval",
+        input: "Question",
+        capacity: "Limit",
+        review: "Review",
+        failed: "Failed",
+        recovery: "Check delivery",
+      }[t.state] || t.state;
+    const check = t.checks.find((c) => c.startsWith("failed"));
+    const hint = check || (t.state === "approval" ? why : t.detail) || why;
+    return [
+      act(
+        `<span class="grow"><small>${escapeText(project)} · ${chatName(t.agent === "claude" ? "claude-code" : "codex")}</small><b>${escapeText(t.label)}</b><span class="excerpt">${escapeText(hint)}</span></span><span class="badge ${t.state}">${label}</span>${icon("Next")}`,
+        "detail",
+        id,
+        "row attention",
+      ),
+    ];
   });
-  return box("Needs your attention", queue.join("") || "No pending decisions.", "Tasks");
+  const chat = data.heldChats.slice(0, 3).map(chatEntry);
+  return `<article class="attentionList"><div class="spread"><h2>Needs your attention</h2>${act("View all →", "filterWork", "Needs you", "link")}</div>${[...chat, ...queue].join("") || '<p class="empty">All caught up. New questions and reviews will appear here.</p>'}</article>`;
+}
+function filteredWork() {
+  const query = taskQuery.trim().toLowerCase();
+  const states = {
+    "Needs you": data.decisions.map((d) => d.id),
+    Completed: ["accepted", "canceled"],
+  };
+  const matches = (t) => !query || t.toLowerCase().includes(query);
+  const tasks = data.tasks.filter((t) => {
+    if (taskProject && taskProject !== t.project) return false;
+    if (
+      taskFilter === "Needs you"
+        ? !states[taskFilter].includes(t.id)
+        : taskFilter === "Completed"
+          ? !states.Completed.includes(t.state)
+          : taskFilter !== "All" && t.state !== taskFilter.toLowerCase()
+    )
+      return false;
+    const name = data.projects.find((p) => p.id === t.project)?.name;
+    return matches([t.label, t.id, t.project, name, t.agent, t.state, t.detail].join(" "));
+  });
+  const pending = data.turns.filter((t, index) => {
+    const chat = data.chats.find((c) => c.id === t.id) ?? data.heldChats.find((h) => h.id === t.id);
+    const project = data.projects.find((p) => p.id === t.project);
+    return (
+      (!taskProject || taskProject === t.project) &&
+      matches([t.id, chat?.title, chat?.provider, t.project, project?.name].join(" ")) &&
+      (taskFilter === "All" ||
+        taskFilter.toLowerCase() === t.state ||
+        (taskFilter === "Needs you" &&
+          data.heldChats.some((h) => h.id === t.id) &&
+          data.turns.findIndex((turn) => turn.id === t.id) === index))
+    );
+  });
+  const drafts = (data.drafts ?? []).filter(
+    (d) =>
+      (!taskProject || taskProject === d.project) &&
+      matches(`${d.project} ${d.title}`) &&
+      (taskFilter === "All" || (taskFilter === "Needs you" && needsDraft(d))),
+  );
+  const chats = pending
+    .map((t) => {
+      const c = data.chats.find((c) => c.id === t.id),
+        h = data.heldChats.find((c) => c.id === t.id);
+      return act(
+        `<span class="icon">${icon("Chats")}</span><span class="grow"><b>${escapeText(c?.title || h?.title || t.id)}</b><small>${escapeText(h?.why || t.id)}</small></span>${badge(t.state)}`,
+        "history",
+        t.id,
+        "row",
+      );
+    })
+    .join("");
+  const empty =
+    '<article class="empty"><h2>No matching work</h2><p>Try another project or clear your filters.</p>' +
+    act("Clear filters", "filterWork", "All") +
+    "</article>";
+  return (
+    (drafts.length ? draftsPanel(false, drafts) : "") +
+      (tasks.length ? box("Project work", taskRows(tasks)) : "") +
+      (chats ? box("Chat queue", chats) : "") || empty
+  );
+}
+function taskPage() {
+  return `<h1>Tasks</h1><p>Review evidence, check deliveries and find work across your projects.</p>
+ <div class="workFilters">
+ <div class="viewTabs" role="group" aria-label="Filter by status">${views.map((v) => `<button data-action="workTab" data-id="${v}" aria-pressed="${taskFilter === v}">${v}</button>`).join("")}</div>
+ <div class="searchWork"><input id="workQuery" type="search" value="${escapeText(taskQuery)}" aria-label="Search work" placeholder="Search tasks, projects or IDs…"><select id="workProject" aria-label="Filter by project"><option value="">All projects</option>${projectChoices()}</select></div>
+ </div><div id="workResults">${filteredWork()}</div>`;
+}
+function replaceRows(el, html) {
+  const active = document.activeElement;
+  const focus = el.contains(active) && active.dataset.action ? active.dataset : null;
+  const fragment = document.createElement("template");
+  fragment.innerHTML = html;
+  if (el.innerHTML === fragment.innerHTML) return;
+  el.replaceChildren(fragment.content);
+  if (focus)
+    Array.from(el.querySelectorAll("[data-action]"))
+      .find((b) => b.dataset.action === focus.action && b.dataset.id === focus.id)
+      ?.focus({ preventScroll: true });
+}
+function updateWork() {
+  const el = $("#workResults");
+  if (!el) return;
+  const next = filteredWork();
+  replaceRows(el, next);
+}
+function showWork(view) {
+  taskFilter = view;
+  taskQuery = "";
+  taskProject = "";
+  page = "Tasks";
+  render();
+  window.scrollTo(0, 0);
+}
+function overview(d, live, stats) {
+  const summary = d.demo
+    ? "Offline demo · Try a conversation or inspect a review."
+    : !d.paired
+      ? "Pair your Slack DM in Setup to begin."
+      : "Projects, conversations and decisions across your workspace.";
+  const draft =
+    !d.demo && d.paired && d.projects.some((p) => !p.paused)
+      ? act("Draft task", "pickProject")
+      : "";
+  const recent = d.chats.filter((c) => !d.heldChats.some((h) => h.id === c.id)).slice(0, 3);
+  const alerts = d.alerts.length
+    ? box(
+        "Worth checking",
+        d.alerts
+          .map((x) =>
+            x.task
+              ? act(escapeText(x.message), "detail", x.task, "row")
+              : `<p>${escapeText(x.message)}</p>`,
+          )
+          .join(""),
+      )
+    : "";
+  const cards = stats
+    .map(([k, label, n], i) =>
+      act(
+        `<span>${icon(k)}${label}</span><strong>${n}</strong>`,
+        i === 3 ? "nav" : "filterWork",
+        i === 3 ? "Safety" : label,
+        "card",
+      ),
+    )
+    .join("");
+  return `<div class="spread pageTitle"><h1>Overview</h1><div class="line">${draft}${newChatButton()}</div></div>
+ <p>${summary}</p>
+ <div class="stats">${cards}</div>
+ <div class="columns"><div>${draftsPanel(true)}${decisions()}${alerts}${box("In progress", live.length ? taskRows(live.slice(0, 4)) : "<p>No project tasks in progress.</p>", "Tasks")}
+ </div><div>${reachability(d)}${machines()}${box("Recent chats", recent.length ? chatRows(recent) : "<p>Start a new conversation here or in Slack.</p>", "Chats")}
+ <article class="note"><h2>Daily briefing</h2><p>See what changed across your projects.</p>${act("Read briefing →", "briefing", "", "primary")}</article>${providerList()}</div></div>`;
 }
 function connectionsPanel() {
   if (data.demo) return "";
@@ -507,12 +830,13 @@ function render() {
   $("#connection").className = d.link === "connected" ? "online" : "";
   $("#panic").innerHTML = icon("Stop") + (d.locked ? "Unlock dispatch" : "Emergency stop");
   $("#panic").dataset.action = d.locked ? "unlock" : "halt";
-  const pending = d.tasks.filter((t) =>
-    ["input", "review", "approval", "failed", "recovery", "capacity"].includes(t.state),
-  );
   const live = d.tasks.filter((t) => ["running", "queued", "stopping"].includes(t.state));
   const stats = [
-    ["Tasks", "Needs you", pending.length + (d.drafts ?? []).filter(needsDraft).length],
+    [
+      "Tasks",
+      "Needs you",
+      d.decisions.length + d.heldChats.length + (d.drafts ?? []).filter(needsDraft).length,
+    ],
     [
       "Activity",
       "Running",
@@ -527,35 +851,14 @@ function render() {
     ],
     ["Cost", "API today", d.budget.unknown ? "Unknown" : `$${d.budget.spent.toFixed(2)}`],
   ];
-  const title = heading(
-    "Overview",
-    d.demo
-      ? "Explore a simulated workspace. No messages or model calls leave this device."
-      : d.paired
-        ? "Your projects, conversations and pending decisions."
-        : "Connect Slack and pair your workspace in Setup.",
-  );
   const top = d.locked
     ? '<div class="banner">Dispatch locked · review interrupted work before resuming.</div>'
     : "";
   const pages = {
-    Overview: () =>
-      `${title}<div class="stats">${stats.map(([k, label, n], i) => act(`${icon(k) + label}<strong>${n}</strong>`, "nav", i === 3 ? "Safety" : "Tasks", "card")).join("")}</div><div class="columns"><div>${draftsPanel(true)}${decisions()}${d.alerts.length ? box("Worth checking", d.alerts.map((x) => `<p>${escapeText(x.message)}</p>`).join("")) : ""}${box("In progress", taskRows(live.slice(0, 4)))}</div><div>${reachability(d)}${machines()}${providerList()}<article class="note"><h2>Daily briefing</h2><p>Review decisions, failed checks and quiet projects in one place.</p>${act("Read briefing →", "briefing", "", "primary")}</article></div></div>`,
-    Tasks: () =>
-      heading(
-        "Tasks",
-        "Open a task to inspect its evidence. Decisions remain bound to their Slack revision.",
-      ) +
-      draftsPanel() +
-      box("Project work", taskRows(d.tasks)) +
-      box(
-        "Chat queue",
-        d.turns
-          .map((t) => `<div class="row">${escapeText(t.id)}${badge(t.state)}</div>`)
-          .join("") || "No pending messages.",
-      ),
+    Overview: () => overview(d, live, stats),
+    Tasks: taskPage,
     Chats: () =>
-      `${heading("Chats", "Search titles and saved messages in this profile.")}<input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
+      `<div class="spread pageTitle"><h1>Chats</h1>${newChatButton()}</div><p>Continue on this Mac or in your paired Slack DM.</p><input id="search" type="search" aria-label="Search chats" placeholder="Search conversations…"><article id="results">${chatRows(d.chats)}</article>`,
     Projects: () =>
       `${heading("Projects", "Each write still needs approval. Only register repositories you trust.") + box("Access", d.projects.map((p) => `<div class="row"><span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}${d.demo ? "" : (p.paused ? "" : act("Draft task", "draftTask", p.id, "primary")) + act("Checks", "checks", p.id) + act("Context", "context", p.id) + act("GitHub", "binding", p.id)}${act(p.writes ? "Make read-only" : "Allow proposals", "access", p.id)}</div>`).join("") || "No repositories connected.")}<form id="project">${box("Add a Git repository", `${field("name", "Project name") + field("path", "Absolute path to local checkout")}<div class="line">${d.platform === "darwin" && !d.demo ? '<button type="button" data-action="chooseFolder">Choose folder…</button>' : ""}<button type="button" data-action="scan">Find repositories</button><button class="primary">Review setup</button></div>`)}</form>${d.demo ? "" : `<form id="clone">${box("From public GitHub", `${field("repo", "Repository", "owner/repository")}<small>Copies the project to this Mac. Choose a local folder for private code.</small><button>Clone and review</button>`)}</form>`}`,
     Memory: memoryPage,
@@ -575,7 +878,9 @@ function render() {
       ),
     Setup: setup,
   };
-  $("#content").innerHTML = top + pages[page]();
+  replaceRows($("#content"), top + pages[page]());
+  if (page === "Tasks") $("#workProject").value = taskProject;
+  $("nav .active")?.setAttribute("aria-current", "page");
 }
 let guideOpen = false;
 function canGuide() {
@@ -594,18 +899,33 @@ async function wizard() {
 async function refresh(force = true) {
   if (guideOpen) return;
   const previous = data;
-  data = await api("status");
+  const next = await api("status");
+  if (!force && previous !== data) return;
+  data = next;
+  if ($("#room"))
+    await syncRoom().catch(() => {
+      const room = $("#room");
+      if (room && !room.dataset.busy) {
+        const area = room.querySelector(".composeArea");
+        if (area.querySelector("textarea")?.value) {
+          area.querySelector("[role=alert]").textContent =
+            "Chat unavailable. Copy your draft before reopening.";
+          area.querySelector("button").disabled = true;
+        } else area.innerHTML = "<p>Unable to load the latest chat. Reopen Chats.</p>";
+      }
+    });
   if (!page && data.onboarding && canGuide()) return wizard();
   if (!page) page = data.demo || data.paired ? "Overview" : "Setup";
   if (
     force ||
     previous?.locked !== data.locked ||
     previous?.alive !== data.alive ||
-    page === "Overview" ||
-    page === "Tasks"
+    (page === "Overview" && !$("dialog").open)
   )
     render();
   else {
+    if (page === "Tasks") updateWork();
+    if (page === "Chats" && !$("#search").value) replaceRows($("#results"), chatRows(data.chats));
     $("#connection").textContent = data.link;
     $("#connection").className = data.link === "connected" ? "online" : "";
   }
@@ -864,9 +1184,32 @@ async function click(b) {
   }
   if (a === "guide") return wizard();
   if (a === "tour") return location.assign("/tour/");
+  if (a === "pickProject")
+    return modal(
+      `<h2>Choose a project</h2><p>Prepare a draft for your Slack DM.</p>${data.projects
+        .filter((p) => !p.paused)
+        .map((p) =>
+          act(
+            `<span class="grow"><b>${escapeText(p.name)}</b><small>${escapeText(p.branch)}</small></span>${badge(p.writes ? "Approval required" : "Read only")}`,
+            "draftTask",
+            p.id,
+            "row",
+          ),
+        )
+        .join("")}`,
+    );
+  if (a === "filterWork") return showWork(id);
+  if (a === "workTab") {
+    taskFilter = id;
+    for (const tab of document.querySelectorAll(".viewTabs button"))
+      tab.setAttribute("aria-pressed", String(tab === b));
+    updateWork();
+    return;
+  }
   if (a === "nav") {
     $("dialog").close();
     $("#toast").hidden = true;
+    if (id === "Tasks") return showWork("All");
     page = id;
     render();
     window.scrollTo(0, 0);
@@ -874,6 +1217,9 @@ async function click(b) {
   }
   if (a === "trackDraft") {
     $("dialog").close();
+    taskFilter = "All";
+    taskProject = "";
+    taskQuery = "";
     page = "Tasks";
     window.scrollTo(0, 0);
     return refresh();
@@ -966,17 +1312,36 @@ async function click(b) {
     }
     return;
   }
-  if (a === "history") {
-    const chat = await api("chatInfo", id);
-    const lines = await api(a, id);
-    const eligible = data.projects.filter((p) => p.writes && !p.paused);
-    const handoff =
-      !data.demo && data.paired && chat && eligible.length
-        ? `<details><summary>Turn this chat into a project task</summary><p>Send an excerpt of your last request and response to your private Slack DM. Review it there before requesting approval. Confirmed excerpts remain in the task history.</p><form id="handoffTask"><input type="hidden" name="id" value="${escapeText(id)}"><input type="hidden" name="at" value="${chat.at}"><div class="fields"><label>Project<select name="project">${eligible.map((p) => `<option value="${escapeText(p.id)}" ${chat.project === p.id ? "selected" : ""}>${escapeText(p.name)}</option>`).join("")}</select></label><label>Subscription worker<select name="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label></div><label>What should change?<textarea name="goal" required maxlength="180" rows="2"></textarea></label><button>Send preview to Slack</button></form></details>`
-        : "";
-    return modal(
-      `<h2>${escapeText(id)}</h2>${lines.map((x) => `<b>${escapeText(x.role)}</b><pre>${escapeText(x.content)}</pre>`).join("")}${handoff}<details><summary>Link to a project timeline</summary><form id="chatProject"><input type="hidden" name="id" value="${escapeText(id)}"><label>Project<select name="project"><option value="">Unlinked</option>${projectChoices()}</select></label><button>Update timeline</button></form><small>Linking only affects local history. For a reviewed handoff, send handoff ${escapeText(id)} to codex on PROJECT | goal in your DM.</small></details>${act("Delete Relay copy", "forget", id, "danger")}`,
-    );
+  if (a === "history") return renderChat(await api("chatView", id));
+  if (a === "newChat") return renderChat();
+  if (a === "reloadChat") {
+    const field = $("#sendChat textarea");
+    const c = await api("chatView", id);
+    if (!field.isConnected || !$("dialog").open) return;
+    const draft = field.value;
+    if (c.held || !data.chatAccess.providers.includes(c.provider)) {
+      b.textContent = "Copy your draft and reopen to inspect the chat";
+      return;
+    }
+    if (!chatReady() || data.locked || data.revoked || c.waiting) {
+      b.textContent = "Still waiting · Check again";
+      return;
+    }
+    renderChat(c);
+    if ($("#sendChat textarea")) $("#sendChat textarea").value = draft;
+    return;
+  }
+  if (a === "resolveChat") {
+    const room = $("#room");
+    if (
+      !confirm(
+        id === "retry"
+          ? "Retry this exact message with the same subscription? An uncertain request may run twice."
+          : "Skip this message? Any later queued messages can now run.",
+      )
+    )
+      return;
+    return sendChat(room, { id: room.dataset.id, action: id, provider: room.dataset.provider });
   }
   if (a === "briefing")
     return modal(`<h2>Daily briefing</h2><pre>${escapeText(data.briefing)}</pre>`);
@@ -1010,11 +1375,36 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-action]");
   if (b) click(b).catch((e) => toast(e.message));
 });
+document.addEventListener("keydown", (e) => {
+  if (
+    e.target.matches("#sendChat textarea") &&
+    e.key === "Enter" &&
+    (e.metaKey || e.ctrlKey) &&
+    !e.isComposing
+  ) {
+    e.preventDefault();
+    if (!e.target.form.querySelector("button").disabled) e.target.form.requestSubmit();
+  }
+});
 document.addEventListener("submit", async (e) => {
   const formId = e.target.getAttribute("id");
   if (!formId) return;
   e.preventDefault();
   const form = new FormData(e.target);
+  if (formId === "sendChat") {
+    const room = $("#room");
+    const text = form.get("text").trim();
+    if (!text) {
+      room.querySelector("[role=alert]").textContent = "Write a message first.";
+      return;
+    }
+    return sendChat(
+      room,
+      room.dataset.id
+        ? { action: "reply", id: room.dataset.id, provider: room.dataset.provider, text }
+        : { action: "new", title: form.get("title"), provider: form.get("provider"), text },
+    );
+  }
   if (formId === "compose") {
     if (!form.get("project") || !form.get("brief").trim())
       return toast("Choose a project and enter a task.");
@@ -1109,6 +1499,12 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("input", async (e) => {
   const value = e.target.value;
+  if (e.target.id === "workQuery" || e.target.id === "workProject") {
+    taskQuery = $("#workQuery").value;
+    taskProject = $("#workProject").value;
+    updateWork();
+    return;
+  }
   if (e.target.id === "search") {
     try {
       const rows = await api("search", value);

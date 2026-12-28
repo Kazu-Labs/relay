@@ -9,6 +9,7 @@
 - [ ] Signed-in Codex and Claude subscription smoke tests
 - [ ] Live Responses billing and Slack scope, action and delivery checks
 - [ ] Mac Keychain, launchd and real-device pilot
+- [x] Browser and queue tests for subscription chat, duplicate requests, stale drafts, billing changes and recovery with simulated providers
 - [x] Local dashboard and mobile layout tests against a simulated workspace
 - [x] Worker emulation with signed fixtures, duplicate delivery, handoff, revocation and reconnect
 - [x] Budget, retention, access and dispatch-lock regression tests

@@ -1,4 +1,5 @@
 import { day, mode } from "./auth.js";
+import { heldChats } from "./chat-core.js";
 import { readOnly } from "./chief.js";
 import { focus, priorities } from "./desk.js";
 import { checksPassed, make, rankAgents, reviewed, safe } from "./flows.js";
@@ -466,12 +467,14 @@ export function coordinate(db: Store, m: Message, demo = false) {
       .filter((t) => t.state === "accepted")
       .sort((a, b) => b.updated - a.updated)
       .slice(0, 3);
+    const held = shipping ? [] : heldChats(db);
     const body = [
       shipping
         ? ranked.length
           ? "Ready for your review. Nothing will ship automatically."
           : "No eligible changes. Check tests and independent review."
         : "Decision inbox",
+      ...held.slice(0, 3).map((c) => `${c.id} · ${c.title} · ${c.why}`),
       ...ranked.slice(0, 6).map((t) => `${t.project} · ${t.id} · ${adviceFor(t)}`),
       ...signals(db)
         .slice(0, 3)
@@ -482,7 +485,7 @@ export function coordinate(db: Store, m: Message, demo = false) {
       !shipping && body.length === 1
         ? "No recorded decisions or results. Check project coverage before launch."
         : body.join("\n"),
-      { taskChoices: ranked.slice(0, 6).map(key) },
+      { taskChoices: ranked.slice(0, 6).map(key), choices: held.slice(0, 3).map((c) => c.id) },
     );
     return true;
   }

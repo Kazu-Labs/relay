@@ -36,6 +36,23 @@ Choose **Checks** beside a project. Confirm the branch and commit, then click **
 
 **Stop** or close the window to cancel a run. Use **Save checks** to keep your changes for future tasks after open work is finished or canceled. Running a draft uses no subscription allowance, sends nothing to Slack and never approves a change.
 
+## Chat from your Mac
+
+1. With the listener connected and Slack paired, choose **Overview → New chat**. Pick Codex or Claude Code. Give the chat a short title you are comfortable seeing in Slack. Relay uses the start of your message if you leave it blank.
+2. Try “Give me a three-step launch checklist.” Choose **Start chat** or press ⌘ Enter. This uses your subscription. Chat has no project tools. You can close the window while the listener runs.
+3. Open **Chats** on your Mac or reply to the answer in your private Slack thread. Try “Which step should I do first?” The Mac shows up to 60 recent messages. If a Slack reply arrives while you type, read it and choose **Review latest and keep draft**. Draft text stays in the open window. Copy it before closing or reloading.
+4. To organize a chat, expand **Link to a project timeline**. This adds a local reference. To request code changes, use **Turn this chat into a project task** with an eligible project. Review the preview and permissions in Slack.
+
+### When a chat stops
+
+Open **Tasks → Needs you**. Filter by project or search for a title or ID. In local Slack mode you can also send `inbox` and choose **Inspect chat**. In cloud-assisted mode send `mac inbox`.
+
+- **Waiting for capacity** means you can leave the chat as it is and retry when allowance is available.
+- **Check login or session** means you should verify the original subscription and session first.
+- **Delivery uncertain** means the provider might already have received the message. Check there first. **Retry message** can send it twice. **Skip message** lets any later messages proceed and cannot undo a request the provider already received.
+
+Both buttons ask for confirmation. Existing paid conversations are read-only here. Continue those in Slack only if you intend to use the configured API.
+
 ## Start a task from your Mac
 
 1. Start Relay and pair Slack. Choose **Projects → Draft task** beside your repository. You can also choose **Draft task** after running saved checks. Relay suggests a review when they pass or an investigation when they don't. The suggestion is local and editable.

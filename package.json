@@ -28,7 +28,7 @@
     "test:docker": "RELAY_DOCKER_TEST=1 vitest run --testTimeout 180000",
     "test:cloud": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir .wrangler/test && node tests/cloud.mjs",
     "mac:build": "pnpm build && node macos/build.mjs",
-    "test:ui": "node tests/dashboard.mjs && node tests/wizard.mjs && node tests/tour.mjs && node tests/guide.mjs",
+    "test:ui": "node tests/dashboard.mjs && node tests/chat-desk.mjs && node tests/wizard.mjs && node tests/tour.mjs && node tests/guide.mjs",
     "test:runtime": "node macos/runtime.mjs",
     "mac:package": "pnpm build && node macos/build.mjs --portable",
     "mac:preflight": "node macos/build.mjs --preflight",

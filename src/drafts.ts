@@ -20,7 +20,7 @@ const inputSchema = z.object({
   epoch: z.string(),
 });
 
-function recipient(db: Store) {
+export function recipient(db: Store) {
   if (db.meta("channel-owner")) throw Error("Open your paired Slack profile first.");
   const remote = db.meta<string>("link-owner");
   if (remote && !db.meta("owner")) return `mac:${owner.parse(remote)}`;

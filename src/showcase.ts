@@ -52,7 +52,11 @@ export function showcase(db: Store) {
         elapsed: 0,
         corrections: 0,
         report: completed
-          ? "Simulated review complete. Check the proposed changes before accepting."
+          ? i === 1
+            ? "Expired invitations need a clear way to request a new link."
+            : i === 5
+              ? "The mobile layout works. Review the new project switcher."
+              : "Simulated review complete. Check the proposed changes before accepting."
           : undefined,
         evidence: completed
           ? [{ check: "Browser verification · simulated", verdict: "passed" }]
@@ -90,6 +94,7 @@ export function showcase(db: Store) {
   ] as const) {
     const c = createChat(provider, title),
       id = uid();
+    c.updated -= db.all("conversation").length * 11 * 60000;
     db.put("conversation", c.id, c);
     db.put("turn", id, {
       id,
@@ -97,7 +102,7 @@ export function showcase(db: Store) {
       text: question,
       answer,
       state: "done",
-      at: Date.now(),
+      at: c.updated,
     });
   }
   db.put("memory", "M-69231f0ade71", {

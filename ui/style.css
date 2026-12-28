@@ -613,7 +613,8 @@ dialog:has(#saveChecks) h2 { overflow-wrap: anywhere; }
 dialog:has(#sendDraft) > form[method=dialog] { float: right; margin-left: 10px; }
 dialog:has(#sendDraft) h2 { overflow-wrap: anywhere; }
 dialog #sendDraft { text-align: left; }
-#sendDraft textarea {
+#sendDraft textarea,
+#room textarea {
   display: block;
   width: 100%;
   margin: 6px 0 16px;
@@ -674,4 +675,83 @@ dialog #sendDraft { text-align: left; }
     grid-template-columns: minmax(0, 1fr) 132px 210px;
   }
   #content > article > .draftRow .draftActions { justify-content: flex-end; }
+}
+
+/* Workspace and conversations */
+aside { overflow-y: auto; }
+textarea:focus-visible, summary:focus-visible, .messages:focus-visible {
+  outline: 3px solid #68b9ae;
+  outline-offset: 2px;
+}
+.pageTitle { flex-wrap: wrap; }
+.pageTitle .line { margin: 0; }
+.pageTitle + p { margin: 7px 0 22px; }
+.stats { margin-top: 18px; }
+.card { display: flex; align-items: center; justify-content: space-between; gap:8px; }
+.card strong { margin:0; font-size:26px; }
+.card span { display:inline-flex; align-items:center; }
+.columns { grid-template-columns: minmax(0,1.48fr) minmax(324px,1fr); }
+.attentionList .spread { margin-bottom:6px; }
+.attention { gap:14px; }
+.attention b { font-size:16px; line-height:1.45; }
+.attention small { margin:0 0 3px; color:var(--green); font-weight:550; }
+.attention > svg { width:15px; color:var(--dim); }
+.excerpt { display:-webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp:2; overflow:hidden; margin-top:3px; font-size:13px; color:var(--dim); }
+.conversation time { font-size:12px; line-height:1.4; font-family:inherit; color:var(--dim); }
+.conversation b { font-size:15px; }
+.columns .conversation time { display:none; }
+.columns .conversation .excerpt { -webkit-line-clamp:1; }
+.empty { padding-block:24px; text-align:center; }
+.viewTabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:13px; }
+.viewTabs button { background: transparent; border:1px solid transparent; color:var(--dim); font-weight:500; padding:8px 13px; }
+.viewTabs button[aria-pressed=true] { color:var(--green); background:#e1efe5; border-color:#c3dac9; font-weight:600; }
+.searchWork { display:grid; grid-template-columns:minmax(0,1fr) minmax(190px,30%); gap:12px; }
+dialog:has(#room) { width:min(690px,95vw); }
+dialog:has(#room) > form { float:right; margin:0 0 8px 10px; }
+#room h2 { overflow-wrap:anywhere; font-size:22px; }
+#room form { text-align:left; }
+#room details { margin-top:12px; }
+#room details summary { font-size:14px; color:var(--green); }
+#room > button.danger { margin-top:20px; }
+.messages { max-height: 43dvh; overflow:auto; overscroll-behavior:contain; clear:both; margin-block:18px; padding:15px 4px 15px 0; border-block:1px solid var(--line); }
+.message { margin: 0 0 18px; max-width:94%; width:fit-content; overflow-wrap:anywhere; }
+.message:last-child { margin-bottom:0; }
+.message small { color:var(--dim); margin:0 0 5px; font-size:12px; font-weight:600; }
+.message div { white-space:pre-wrap; line-height:1.55; }
+.mine { margin-left:auto; }
+.mine div { background:#eaf3ec; border-radius: 14px 14px 4px 14px; padding:10px 14px; }
+.mine small { text-align:right; }
+.composeArea { margin:18px 0 12px; }
+.composeArea p { font-size:14px; margin:8px 0; }
+.composeArea [role=alert] { color:#933623; }
+.composeArea .held { border-radius:12px; background:#fff5e3; padding:14px; }
+.held pre { background:white; max-height:140px; overflow:auto; }
+#room #sendChat textarea { min-height:90px; margin-bottom:10px; font-size:16px; }
+#sendChat .spread { align-items:center; flex-wrap:wrap; }
+#sendChat small { font-size:12px; margin:0; }
+@media(max-width:1180px) {
+  .card { flex-direction:column; align-items:flex-start; }
+}
+@media(max-width:1050px) {
+  .columns { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:760px) {
+  .stats { gap:8px; }
+  .card { flex-direction:row; align-items:center; padding:12px; }
+  .card strong { font-size:20px; }
+  .pageTitle + p { margin-bottom:14px; font-size:14px; }
+  .attention { gap:8px; flex-wrap:nowrap; }
+  .attention > svg, .conversation time { display:none; }
+  .attention b { font-size:15px; }
+  .searchWork { grid-template-columns:1fr; gap:0; }
+  .searchWork input { margin-bottom:6px; }
+  .viewTabs { flex-wrap:nowrap; overflow:auto; padding-block:4px; margin-bottom:4px; }
+  .viewTabs button { white-space:nowrap; padding:8px; }
+  dialog:has(#room) { padding:18px; }
+  #sendChat button { min-height:44px; flex-grow:1; }
+  .message { max-width:98%; }
+  #room h2 { font-size:19px; }
+}
+@media(max-width:410px) {
+  .card { flex-direction:column; align-items:flex-start; gap:3px; }
 }

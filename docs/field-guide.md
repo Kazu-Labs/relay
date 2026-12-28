@@ -7,7 +7,7 @@ Relay gives one person a private Slack DM for project work. Start with a tiny ch
 1. Open the Relay developer preview and use the [Mac wizard](mac-wizard.md). Allow time for downloads. Verify Codex with ChatGPT and Claude Code with Claude.ai. Turn off provider overages before the first task.
 2. Create your private Slack app from the wizard, install it and paste the app and bot tokens only into local Setup. Send the one-time pairing code in the app’s Messages tab.
 3. Send `usage`. Confirm the subscription workers and check the budget. Fresh wizard profiles start at $0 for APIs. Codex and Claude Code use subscription allowance. ChatGPT and Claude web conversations require separately enabled paid API access for new responses.
-4. For chat only, send `new Codex Launch | Give me a three-step launch checklist`. Reply inside that thread to continue. Send `conversations` to switch.
+4. For chat only, send `new Codex Launch | Give me a three-step launch checklist`. Reply inside that thread to continue. Send `conversations` to switch. On the connected Mac, use [**New chat**](mac-wizard.md#chat-from-your-mac) or pick the same chat in **Chats**. Answers also go to Slack. Check **Tasks → Needs you** if a message stops.
 5. For coding, start Docker and use **Create Playground**. Send the practice task, inspect the draft and approve the exact request. Review the test result and the browser screenshot. Check **Setup → Setup progress** for recorded milestones.
 
 The preview is unsigned. The setup time depends on downloads, Slack permissions, the provider login flows and your Docker installation. No live accounts are included.
