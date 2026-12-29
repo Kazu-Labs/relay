@@ -2,9 +2,12 @@ import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { budget, meter, reserve } from "./auth.js";
+import { budget, chatConfig, meter, mode, pilotAllowed, reserve } from "./auth.js";
+import { checkClaude } from "./claude.js";
+import { checkCodex } from "./codex.js";
 import { dashboard, revoke } from "./control.js";
 import { forget, prune, search } from "./history.js";
+import { nativeSessions } from "./imports.js";
 import { syncMac } from "./link.js";
 import { handle } from "./router.js";
 import { halt, permissions, unlock } from "./safety.js";
@@ -146,6 +149,31 @@ it("protects private setup by origin and bearer and omits credentials from respo
     expect(readFileSync(file, "utf8")).toContain(secret);
     expect(await (await post("status")).text()).not.toContain(secret);
     expect(JSON.stringify(db.logs())).not.toContain(secret);
+    vi.stubEnv("RELAY_PILOT", "1");
+    vi.stubEnv("RELAY_OPENAI_API_KEY", "synthetic");
+    vi.stubEnv("RELAY_CLAUDE_MODE", "api");
+    expect(() => chatConfig("chief")).toThrow(/off/);
+    expect(mode("claude")).toBe("subscription");
+    await expect(checkCodex(db)).rejects.toThrow(/Review this provider/);
+    expect(() => checkClaude(db)).toThrow(/Review this provider/);
+    await expect(nativeSessions(db, "claude-code", false)).rejects.toThrow(/imports are off/);
+    expect((await post("login", "claude")).ok).toBe(false);
+    expect((await post("pilotProvider", { agent: "codex", approved: true })).ok).toBe(true);
+    expect(pilotAllowed(db, "codex")).toBe(true);
+    expect(pilotAllowed(db, "claude")).toBe(false);
+    expect((await post("pilotProvider", { agent: "codex", approved: false })).ok).toBe(true);
+    expect(pilotAllowed(db, "codex")).toBe(false);
+    const before = readFileSync(file, "utf8");
+    for (const values of [
+      { RELAY_OPENAI_API_KEY: "test" },
+      { RELAY_CHAT_APIS: "anthropic" },
+      { RELAY_DAILY_USD: "7" },
+    ]) {
+      const attempt = await post("settings", { selected: "awake", values });
+      expect(attempt.ok).toBe(false);
+      expect(await attempt.text()).toContain("subscription-only");
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
   } finally {
     server.close();
   }

@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -89,10 +90,19 @@ export async function clientsReady(env = localEnv()) {
   const [codex, claude] = await Promise.all([version("codex", env), version("claude", env)]);
   return { codex, claude };
 }
+// npm is used only on a user-requested install, never embedded in the app.
+export function verifyInstaller(data: Uint8Array) {
+  const digest = createHash("sha512").update(data).digest("base64");
+  if (
+    digest !==
+    "ztsxKxt/kkIaAs+2i0GU6I+DRmUdrNasxTZKJe9TCdSjKxlhah/4r/hl5ygMD6XAg1qZ9c2TNomR4qgOydp10g=="
+  )
+    throw Error("The installer does not match npm 11.19.1.");
+}
 async function install(dir: string, source: string, signal: AbortSignal) {
   for (const file of ["package.json", "package-lock.json"])
     copyFileSync(join(base, source, file), join(dir, file));
-  const bundled = join(base, "macos/npm/bin/npm-cli.js");
+
   const args = [
     "ci",
     "--no-audit",
@@ -115,8 +125,34 @@ async function install(dir: string, source: string, signal: AbortSignal) {
     timeout: 600000,
     signal,
   };
-  if (existsSync(bundled)) await exec(process.execPath, [bundled, ...args], opts);
-  else await exec("npm", args, opts);
+  if (process.platform === "darwin" || existsSync(join(base, "runtime-inventory.json"))) {
+    const stage = mkdtempSync(join(dir, ".npm-installer-"));
+    const archive = join(stage, "npm.tgz");
+    try {
+      await exec(
+        "/usr/bin/curl",
+        [
+          "-q",
+          "--fail",
+          "--silent",
+          "--show-error",
+          "--max-time",
+          "120",
+          "--max-filesize",
+          "16777216",
+          "--output",
+          archive,
+          "https://registry.npmjs.org/npm/-/npm-11.19.1.tgz",
+        ],
+        opts,
+      );
+      verifyInstaller(readFileSync(archive));
+      await exec("/usr/bin/tar", ["-xzf", archive, "-C", stage], opts);
+      await exec(process.execPath, [join(stage, "package/bin/npm-cli.js"), ...args], opts);
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  } else await exec("npm", args, opts);
   rmSync(join(dir, ".cache"), { recursive: true, force: true });
 }
 
@@ -126,6 +162,7 @@ export function metadataModule(root: string) {
   return join(root, metadataDir, "node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs");
 }
 export async function installMetadata(db: Store, signal: AbortSignal) {
+  if (process.env.RELAY_PILOT === "1") throw Error("Claude SDK imports are off in the pilot.");
   if (existsSync(metadataModule(db.loginRoot)))
     return "Claude session imports are already installed.";
   const dir = mkdtempSync(join(db.loginRoot, ".import-"));

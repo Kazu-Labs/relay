@@ -113,7 +113,11 @@ it("routes direct messages through the two paid APIs only on explicit selection 
       { content: "Again" },
     ],
   });
-  expect(new Headers(records[3][1]?.headers).get("authorization")).toBe("Bearer anth");
+  const headers = new Headers(records[3][1]?.headers);
+  expect(headers.get("authorization")).toBeNull();
+  expect(headers.get("x-api-key")).toBe("anth");
+  expect(headers.get("anthropic-version")).toBe("2023-06-01");
+  expect(records[3][1]?.redirect).toBe("manual");
   expect(JSON.parse(String(records[3][1]?.body)).messages).toEqual([
     { role: "user", content: "Hello" },
   ]);
@@ -277,4 +281,16 @@ it("expires old Mac mail without dispatching and allows cancellation before the 
   expect(exchange(db, { owner: "T1:U1:D1", ack: [], replies: [] }).commands).toEqual([]);
   expect(db.all("mail").map((m) => m.state)).toEqual(["expired", "canceled"]);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("does not follow Claude API redirects, retry or change provider when delivery is uncertain", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(
+    new Response("", { status: 307, headers: { location: "https://example.test" } }),
+  );
+  await send("new Claude Review | Check this");
+  await run();
+  await run();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(fetch).mock.calls[0][1]?.redirect).toBe("manual");
+  expect(db.all("turn")[0].state).toBe("uncertain");
 });

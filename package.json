@@ -40,10 +40,10 @@
     "release:status": "node scripts/launch.mjs status",
     "release:pilot": "node scripts/launch.mjs pilot",
     "release:verify": "node scripts/launch.mjs verify",
-    "release:audit": "pnpm audit --prod --audit-level=high && npm audit --prefix runner --audit-level=high && npm audit --prefix macos/clients --audit-level=high && npm audit --prefix macos/metadata --omit=optional --audit-level=high"
+    "release:audit": "pnpm audit --prod --audit-level=high && npm audit --prefix runner --audit-level=high && npm audit --prefix macos/clients --audit-level=high && npm audit --prefix macos/metadata --omit=optional --audit-level=high",
+    "repo:protect": "node scripts/protect.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "@slack/bolt": "^5.2.1",
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
@@ -61,7 +61,8 @@
     "tsx": "^4.23.16",
     "typescript": "~5.9.3",
     "vitest": "^5.1.2",
-    "wrangler": "^4.177.0"
+    "wrangler": "^4.177.0",
+    "@anthropic-ai/sdk": "^1.25.0"
   },
   "repository": {
     "type": "git",

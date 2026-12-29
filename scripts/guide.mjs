@@ -13,6 +13,7 @@ const pages = [
   ["architecture", "Architecture"],
   ["pilot", "Pilot & support"],
   ["release", "Release checklist"],
+  ["provider-review", "Provider rules"],
   ["notices", "Dependency notices"],
 ];
 const esc = (s) =>

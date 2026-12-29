@@ -1,26 +1,33 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
 // Index real package directories, skipping pnpm links and nested example package.json files.
 export function inventory(dir) {
   const components = [];
   const notices = [];
-  const npm = resolve(dir, "macos/npm");
+  if (existsSync(join(dir, "macos/npm"))) throw Error("Do not bundle npm.");
+  const excluded = new Set([
+    "standardwebhooks",
+    "npm",
+    "@npmcli/agent",
+    "@sigstore/verify",
+    "qrcode-terminal",
+    "spdx-exceptions",
+    "spdx-license-ids",
+  ]);
   function walk(folder, group) {
     const items = readdirSync(folder, { withFileTypes: true });
     const parent = dirname(folder);
     const container =
       basename(parent) === "node_modules" ||
       (basename(parent).startsWith("@") && basename(dirname(parent)) === "node_modules");
-    if (
-      (container || folder === npm) &&
-      items.some((f) => f.name === "package.json" && f.isFile())
-    ) {
+    if (container && items.some((f) => f.name === "package.json" && f.isFile())) {
       const pkg = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
       if (!pkg.name || !pkg.version) throw Error("Missing bundled package metadata.");
       if (/^(@anthropic-ai\/claude-|@openai\/codex)/.test(pkg.name))
         throw Error("Install official clients and the session lookup SDK separately.");
+      if (excluded.has(pkg.name)) throw Error(`Excluded distribution dependency: ${pkg.name}`);
       const license = typeof pkg.license === "string" ? pkg.license : "NOASSERTION";
       const files = items
         .filter(
@@ -52,11 +59,7 @@ export function inventory(dir) {
     for (const item of items) if (item.isDirectory()) walk(join(folder, item.name), group);
   }
   walk(resolve(dir, "node_modules"), "runtime");
-  walk(npm, "npm");
-  if (
-    !components.some((c) => c.name === "npm") ||
-    !components.some((c) => c.name === "@slack/bolt")
-  )
+  if (!components.some((c) => c.name === "@slack/bolt"))
     throw Error("Incomplete runtime inventory.");
   const detail = notices.sort().join("\n\n----------------\n\n");
   writeFileSync(join(dir, "THIRD-PARTY-NOTICES.txt"), detail);
@@ -71,7 +74,7 @@ export function inventory(dir) {
   };
   writeFileSync(join(dir, "runtime-inventory.json"), `${JSON.stringify(result, null, 2)}\n`);
   console.log(
-    `${components.length} runtime and npm packages. Review notice gaps · ${review.join(", ") || "none detected"}`,
+    `${components.length} production packages. Review notice gaps · ${review.join(", ") || "none detected"}`,
   );
   return result;
 }

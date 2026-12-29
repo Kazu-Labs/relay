@@ -5,7 +5,15 @@ import type { Agent, Journal as Store } from "./journal.js";
 
 export class Capacity extends Error {}
 export class Unavailable extends Error {}
+export function pilotAllowed(db: Store, agent: Agent) {
+  return process.env.RELAY_PILOT !== "1" || db.meta(`pilot-approved-${agent}`) === true;
+}
+export function requirePilotApproval(db: Store, agent: Agent) {
+  if (!pilotAllowed(db, agent))
+    throw new Unavailable("Review this provider in the Mac setup wizard before using it.");
+}
 export function chatConfig(provider: "chatgpt" | "claude" | "chief") {
+  if (process.env.RELAY_PILOT === "1") throw new Unavailable("Paid APIs are off in the pilot.");
   if (provider === "chief") {
     const key = process.env.RELAY_OPENAI_API_KEY;
     if (
@@ -45,6 +53,7 @@ export function chatConfig(provider: "chatgpt" | "claude" | "chief") {
   return { key, model };
 }
 export function mode(agent: Agent) {
+  if (process.env.RELAY_PILOT === "1") return "subscription";
   const m = process.env[`RELAY_${agent.toUpperCase()}_MODE`] ?? "subscription";
   if (m !== "subscription" && m !== "api") throw new Unavailable("Unknown billing mode");
   return m;

@@ -1,5 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { z } from "zod";
 import { Capacity, chatConfig, meter, reserve } from "./auth.js";
 import type { Conversation, Turn } from "./conversations.js";
 import type { Journal as Store } from "./journal.js";
@@ -63,20 +63,37 @@ export async function apiChat(db: Store, c: Conversation, t: Turn, signal: Abort
       if (response.status !== "completed") throw Error("Incomplete");
       answer = response.output_text;
     } else {
-      const client = new Anthropic({
-        ...opts,
-        authToken: null,
-        baseURL: "https://api.anthropic.com",
+      // Only Messages is needed. Do not load a second SDK or its webhook dependencies.
+      const request = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({ model, max_tokens: 3000, messages: input }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(opts.timeout)]),
       });
-      const response = await client.messages.create(
-        { model, max_tokens: 3000, messages: input },
-        { signal },
-      );
+      if (!request.ok)
+        throw Object.assign(Error("Claude API unavailable"), { status: request.status });
+      const response = z
+        .object({
+          usage: z.object({
+            input_tokens: z.number().int().nonnegative(),
+            output_tokens: z.number().int().nonnegative(),
+          }),
+          stop_reason: z.string().nullable(),
+          content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+        })
+        .parse(await request.json());
       const u = response.usage;
       if (u) meter(db, model, u.input_tokens, u.output_tokens, provider, today, receipt);
       if (response.stop_reason !== "end_turn" && response.stop_reason !== "stop_sequence")
         throw Error("Incomplete");
-      answer = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+      answer = response.content
+        .flatMap((b) => (b.type === "text" && b.text ? [b.text] : []))
+        .join("\n");
     }
     if (!answer.trim()) throw Error("No text");
     return { answer, trimmed: start > 0, model };

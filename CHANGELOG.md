@@ -2,6 +2,7 @@
 
 ## 0.6.0-alpha.1 · Unreleased
 
+- Isolated the Mac pilot, added a repository protection helper, stopped dispatch on provider spending signals and excluded all six previous notice exceptions from app packages.
 - Added offline support report previews, Slack-only Keychain access and optional local Claude session metadata installation. Added release kit checksums, app dependency inventories and signed-image pilot verification.
 - Added subscription chats to the Mac dashboard with Slack replies, draft protection, project and status filters, and confirmed recovery for stopped messages. Slack Home and the decision inbox now surface stalled chats.
 - Added subscription launch plans with an audit, implementation approval and independent review, previewed chat handoffs and a decision inbox.

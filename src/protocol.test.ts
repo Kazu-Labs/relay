@@ -128,6 +128,26 @@ it("drives App Server stdio through login, edit, validation and exact resume", a
   expect(task().revision).toBe(2);
   expect(task().state, task().report).toBe("review");
 });
+it("holds work when the Codex gateway reports a spending limit before opening a thread", async () => {
+  fake(
+    "codex",
+    `
+    require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+      const {id,method}=JSON.parse(line)
+      if(!id)return
+      const reply=result=>send({id,result})
+      if(method==="initialize")reply({})
+      else if(method==="account/read")reply({account:{type:"chatgpt",planType:"plus"}})
+      else if(method==="account/rateLimits/read")reply({rateLimits:{spendControlReached:true}})
+      else process.exit(2)
+    })`,
+  );
+  await send("Ask Codex to review Pine");
+  await run();
+  expect(task().state, task().report).toBe("capacity");
+  expect(task().session).toBeUndefined();
+  expect(task().report).toContain("spending limit");
+});
 it("runs Claude print-mode stream, then preserves session on rejected limit", async () => {
   fake(
     "claude",
@@ -162,6 +182,28 @@ it("runs Claude print-mode stream, then preserves session on rejected limit", as
   expect(task().session).toBe(original.session);
   expect(task().state, task().report).toBe("capacity");
   expect(task().report).toContain("2033");
+});
+it("holds Claude work on reported overage even when the provider sends a successful result", async () => {
+  fake(
+    "claude",
+    `
+    const args=process.argv;
+    if(args.includes("auth"))send({loggedIn:true,authMethod:"claude.ai",subscriptionType:"pro",apiProvider:"firstParty"})
+    else {
+      const session_id=args[args.indexOf("--session-id")+1];
+      process.stdin.resume();
+      process.stdin.on("end",()=>{
+        send({type:"system",subtype:"init",uuid:"init",session_id});
+        send({type:"rate_limit_event",rate_limit_info:{status:"allowed",overageInUse:true}});
+        send({session_id,type:"result",subtype:"success",structured_output:result});
+      });
+    }`,
+  );
+  await send("Have Claude inspect Pine");
+  await run();
+  expect(task().state).toBe("capacity");
+  expect(task().session).toBeTruthy();
+  expect(task().report).toContain("extra usage");
 });
 it("never submits Claude work under an API login in subscription mode", async () => {
   fake(

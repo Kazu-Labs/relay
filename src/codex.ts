@@ -4,12 +4,21 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { Adapter, Hooks, Session } from "./agent.js";
-import { authenticate, Capacity, environment, health, mode, Unavailable } from "./auth.js";
+import {
+  authenticate,
+  Capacity,
+  environment,
+  health,
+  mode,
+  requirePilotApproval,
+  Unavailable,
+} from "./auth.js";
 import { shellSchema } from "./sandbox.js";
 import type { Store } from "./store.js";
 import { resultSchema } from "./workspace.js";
 
 function server(db: Store, cwd: string, personalProfile = false) {
+  requirePilotApproval(db, "codex");
   const env = environment("codex", db.loginRoot);
   if (personalProfile) {
     if (mode("codex") !== "subscription")
@@ -93,7 +102,7 @@ function server(db: Store, cwd: string, personalProfile = false) {
     const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
     try {
       await call("initialize", {
-        clientInfo: { name: "relay", version: "0.5.0-alpha.1" },
+        clientInfo: { name: "relay", version: "0.6.0-alpha.1" },
         capabilities: { experimentalApi: true },
       });
       send({ method: "initialized" });
@@ -120,6 +129,12 @@ function server(db: Store, cwd: string, personalProfile = false) {
         if (e instanceof Capacity || e instanceof Unavailable) throw e;
         return null;
       });
+      if (mode("codex") === "subscription" && limits?.rateLimits?.spendControlReached === true) {
+        health(db, "codex", "capacity");
+        throw new Capacity(
+          "Codex spending limit reached. Check the original account before resuming.",
+        );
+      }
       const windows = [limits?.rateLimits?.primary, limits?.rateLimits?.secondary].filter(
         (w) => typeof w?.usedPercent === "number",
       );

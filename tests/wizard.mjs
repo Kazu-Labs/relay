@@ -23,6 +23,7 @@ page.setDefaultTimeout(5500);
 const info = {
   ...snapshot(db, true),
   platform: "darwin",
+  pilot: true,
   demo: false,
   personal: true,
   onboarding: true,
@@ -31,6 +32,7 @@ const info = {
   link: "stopped",
   slackSaved: false,
 };
+for (const p of info.providers.slice(0, 2)) p.approved = false;
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 let paired = false,
@@ -51,7 +53,11 @@ await page.route("**/control", (route) => {
       break;
     case "doctor":
       break;
+    case "pilotProvider":
+      info.providers[input.agent === "codex" ? 0 : 1].approved = input.approved;
+      break;
     case "login":
+      assert(info.providers[input === "codex" ? 0 : 1].approved);
       info.providers[input === "codex" ? 0 : 1].status = "login verified";
       break;
     case "wizard.manifest":
@@ -125,8 +131,16 @@ try {
   await idle();
   await shot("intro");
   await click("install");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await click("review-claude");
+  assert.equal(info.providers[1].approved, false);
+  page.once("dialog", (dialog) => dialog.accept());
+  await click("review-codex");
   await click("codex");
   await page.getByText("Continue with one agent →").waitFor();
+  assert.equal(info.providers[1].approved, false);
+  page.once("dialog", (dialog) => dialog.accept());
+  await click("review-claude");
   await click("claude");
   await shot("accounts");
   await click("next");
@@ -156,6 +170,12 @@ try {
   await click("finish");
   await page.getByRole("button", { name: "Overview", exact: true }).waitFor();
   await page.getByText(/Idle sleep prevention/).waitFor();
+  await page.getByRole("button", { name: "Setup", exact: true }).click();
+  await page.getByText(/Paid API access is locked/).waitFor();
+  assert.equal(
+    await page.locator('[name="RELAY_OPENAI_API_KEY"],[name="RELAY_CHAT_APIS"]').count(),
+    0,
+  );
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByRole("button", { name: "Choose folder…" }).click();
   await page.waitForFunction(

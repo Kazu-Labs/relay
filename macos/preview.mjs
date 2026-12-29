@@ -39,7 +39,7 @@ try {
   );
   copyFileSync(join(dir, "bin/node"), join(bin, "node"));
   const runtimeDir = join(resources, "runtime");
-  runtime(runtimeDir, join(dir, "lib/node_modules/npm"));
+  runtime(runtimeDir);
   copyFileSync(join(dir, "LICENSE"), join(runtimeDir, "NODE-LICENSE"));
   const { chromium } = await import("../runner/node_modules/playwright-core/index.mjs");
   const browser = await chromium.launch({

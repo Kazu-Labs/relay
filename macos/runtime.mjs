@@ -1,13 +1,13 @@
 // Always stage from a fresh directory. Never ship development credentials or a CLI login.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assets from "../ui/demo/assets.json" with { type: "json" };
 import { inventory } from "./inventory.mjs";
 
-export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_modules/npm")) {
+export function runtime(dir) {
   mkdirSync(dir, { recursive: true });
   for (const file of [
     "package.json",
@@ -32,6 +32,7 @@ export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_
     "macos/metadata": ["package.json", "package-lock.json"],
     "macos/clients": ["package.json", "package-lock.json"],
     docs: [
+      "provider-review.md",
       "notices.md",
       "pilot.md",
       "field-guide.md",
@@ -57,8 +58,6 @@ export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_
     mkdirSync(join(dir, folder), { recursive: true });
     for (const file of files) copyFileSync(join(folder, file), join(dir, folder, file));
   }
-  cpSync(npm, join(dir, "macos/npm"), { recursive: true, verbatimSymlinks: true });
-  execFileSync(process.execPath, [join(dir, "macos/npm/bin/npm-cli.js"), "--version"]);
   execFileSync(
     "pnpm",
     ["install", "--prod", "--ignore-scripts", "--no-optional", "--frozen-lockfile"],

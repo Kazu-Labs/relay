@@ -10,6 +10,18 @@ Relay is a developer alpha for one person, one private Slack DM and a Mac you co
 
 For file integrity, compare the outer ZIP hash with a value you got through a trusted channel. On macOS, run `shasum -a 256 -c SHA256SUMS` inside the extracted folder to check its contents. The enclosed checksums alone cannot establish who published the kit.
 
+## Start a separate pilot on your Mac
+
+Read [Provider rules](provider-review.md) before sending real work. Install Node 24.14 or later with npm. Open Terminal in the extracted source folder and run `node scripts/setup.mjs pilot`. The command installs locked dependencies, builds Relay and opens the wizard. Use the same command to reopen it. Keep this Terminal window open during setup. No GitHub admin access is needed to run Relay.
+
+The pilot uses ~/.relay-pilot. Your regular Relay profile is separate. The launcher ignores inherited model and Slack keys and fixes API spending at $0 for Relay's optional model APIs. It cannot disable charges on a provider account. Claude Code uses your regular Claude.ai profile. Codex signs in separately. Choose a new Slack test app and keep your Mac awake with the lid open.
+
+On **Subscriptions**, click **Plan rules** and check whether your plan allows local, Slack-triggered automation. Turn off provider overages. Select **Review** for one eligible worker, confirm only once you know it is permitted and use **Sign in** if needed. Unconfirmed workers stay off even with a saved login. Select **Continue with one agent** to pair Slack. Claude SDK imports are off throughout this pilot.
+
+After pairing, send `usage`. Check for a verified subscription and disabled API access. Try `new Codex Pilot | Give me a three-step launch checklist` if Codex is eligible. Reply in its thread with `Make it shorter`. Check the same conversation on your Mac and the usage page of your provider before continuing.
+
+Use **Setup → Stop listener** when finished. Closing the page or quitting the Terminal window alone may leave the listener running. The unsigned app preview uses the regular profile, so continue using the source command for this isolated pilot.
+
 ## Test with your own accounts
 
 Use a separate Slack test workspace, a disposable project and your own eligible subscriptions. Review provider terms, sign-in mode and overage controls. Never send credentials to a maintainer. The wizard requires a personal profile. Leave paid API access off and the budget at zero. A local subscription task requires an awake Mac. Cloud-assisted mode can queue work while it sleeps.

@@ -4,13 +4,22 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { Adapter, Hooks, Session } from "./agent.js";
-import { authenticate, Capacity, environment, health, mode, Unavailable } from "./auth.js";
+import {
+  authenticate,
+  Capacity,
+  environment,
+  health,
+  mode,
+  requirePilotApproval,
+  Unavailable,
+} from "./auth.js";
 import { bridge } from "./bridge.js";
 import { type Store, uid } from "./store.js";
 import { resultSchema } from "./workspace.js";
 
 const flags = ["--restricted", "--strict-mcp-config"];
 export function checkClaude(db: Store, cwd = db.root) {
+  requirePilotApproval(db, "claude");
   const env = environment("claude", db.root);
   try {
     const status = execFileSync("claude", [...flags, "auth", "status", "--json"], {
@@ -103,7 +112,19 @@ export async function runClaude(db: Store, t: Session, prompt: string, h: Hooks,
       }
       if (event.type === "rate_limit_event") {
         const info = event.rate_limit_info;
-        limited = info?.status === "rejected";
+        if (
+          mode("claude") === "subscription" &&
+          (info?.isUsingOverage ||
+            info?.overageInUse ||
+            info?.overageEnabled ||
+            info?.rateLimitType === "overage")
+        ) {
+          health(db, "claude", "capacity");
+          throw new Capacity(
+            "Claude reported extra usage. Disable usage credits and check your provider activity before resuming. The current request may already have used credits.",
+          );
+        }
+        limited ||= info?.status === "rejected";
         reset = typeof info?.resetsAt === "number" ? info.resetsAt : undefined;
         health(
           db,

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { keychainItems } from "./config.js";
+import { verifyInstaller } from "./onboarding.js";
 import { Store } from "./store.js";
 import { supportReport } from "./support.js";
 
@@ -51,4 +52,8 @@ it("supports Slack-only Keychain retrieval without requesting a paid key", () =>
   expect(keychainItems("slack")).toEqual(["SLACK_APP_TOKEN", "SLACK_BOT_TOKEN"]);
   expect(keychainItems("1")).toContain("RELAY_OPENAI_API_KEY");
   expect(keychainItems(undefined)).toEqual([]);
+});
+
+it("rejects a changed npm archive before extraction", () => {
+  expect(() => verifyInstaller(Buffer.from("bad archive"))).toThrow("does not match npm");
 });

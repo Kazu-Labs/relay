@@ -45,6 +45,7 @@ export function guide(api, initial, esc, exit) {
   document.body.classList.add("setup-open");
   root.hidden = false;
   const verified = (i) =>
+    (!info.pilot || info.providers[i].approved) &&
     info.providers[i].method === "subscription" &&
     ["login verified", "capacity"].includes(info.providers[i].status);
   const connected = () => info.link === "connected";
@@ -63,7 +64,7 @@ export function guide(api, initial, esc, exit) {
       note(
         both
           ? "Your clients are available. Next, verify each subscription directly with its provider."
-          : "Relay will download both official clients from npm into a private folder. Your existing installations stay in place.",
+          : "Relay downloads a verified temporary copy of npm to install both official clients privately. Existing installations stay in place.",
       ) +
       footer(
         both
@@ -76,11 +77,41 @@ export function guide(api, initial, esc, exit) {
   const accounts = () =>
     title(
       "Connect your accounts",
-      "Use your existing subscriptions. Each button opens the provider’s sign-in page in your browser.",
+      "Sign in through the official clients. Check that your plan allows local automated use before starting work.",
     ) +
-    `<div class="w-list">${["codex", "claude"].map((k, i) => row(k, i ? "Claude Code" : "Codex", i ? "Claude.ai Pro or Max" : "ChatGPT Plus or Pro", verified(i) ? ready(info.providers[i].status === "capacity" ? "At limit" : "Verified") : button("Sign in", k))).join("")}</div>` +
+    `<div class="w-list">${["codex", "claude"]
+      .map((k, i) => {
+        const allowed = !info.pilot || info.providers[i].approved;
+        const state = verified(i)
+          ? ready(info.providers[i].status === "capacity" ? "At limit" : "Verified")
+          : button("Sign in", k);
+        const review = info.pilot
+          ? link(
+              "Plan rules",
+              i
+                ? "https://code.claude.com/docs/en/legal-and-compliance"
+                : "https://developers.openai.com/codex/auth/",
+            )
+          : "";
+        return row(
+          k,
+          i ? "Claude Code" : "Codex",
+          (i ? "Claude.ai Pro or Max" : "ChatGPT Plus or Pro") + (review ? ` · ${review}` : ""),
+          allowed ? state : button("Review", `review-${k}`),
+        );
+      })
+      .join("")}</div>` +
+    (info.pilot
+      ? ["codex", "claude"]
+          .map((k, i) =>
+            info.providers[i].approved
+              ? button(i ? "Disable Claude Code" : "Disable Codex", `disable-${k}`, "w-text")
+              : "",
+          )
+          .join("")
+      : "") +
     note(
-      "Relay checks the login type before every task. Disable extra usage and automatic purchases in your provider settings to avoid overages.",
+      "A verified login confirms the account type only. Turn off extra usage, fast mode and automatic credit purchases. Check provider billing after the first turn.",
     ) +
     footer(
       verified(0) || verified(1)
@@ -304,6 +335,22 @@ export function guide(api, initial, esc, exit) {
         paint();
         status(pending.verify);
         await api("doctor");
+      }
+      if (/^(review|disable)-(codex|claude)$/.test(a)) {
+        const agent = a.split("-")[1];
+        const approved = a.startsWith("review");
+        const name = agent === "claude" ? "Claude Code in print mode" : "Codex App Server";
+        if (
+          approved &&
+          !window.confirm(
+            `Enable ${name} for Slack requests from this Mac? Confirm your plan permits this automation and you have reviewed overage settings. A subscription login alone does not establish permission or prevent charges.`,
+          )
+        ) {
+          status("Provider left off.");
+          return;
+        }
+        await api("pilotProvider", { agent, approved });
+        if (approved) await api("doctor");
       }
       if (a === "codex" || a === "claude") await api("login", a);
       if (a === "oauth") {

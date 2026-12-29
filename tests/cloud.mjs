@@ -41,7 +41,7 @@ const mf = new Miniflare(
             return Response.json({ ok: true, ts });
           }
           const usage = { input_tokens: 10, output_tokens: 20 };
-          calls.push({ url: req.url, body, auth });
+          calls.push({ url: req.url, body, auth, key: req.headers.get("x-api-key") });
           if (req.url === "https://api.openai.com/v1/responses")
             return Response.json({
               object: "response",
@@ -139,7 +139,8 @@ try {
   await send("new Claude Review | Summarize");
   await waitFor(() => calls.length === 4);
   assert.equal(calls[2].auth, "Bearer chief");
-  assert.equal(calls[3].auth, "Bearer anthropic");
+  assert.equal(calls[3].auth, null);
+  assert.equal(calls[3].key, "anthropic");
   await waitFor(() => posts.some((p) => p.text.includes("Claude fixture")));
   const { commands } = await (await exchange()).json();
   assert.deepEqual(

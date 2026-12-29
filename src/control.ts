@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { z } from "zod";
-import { budget, chatConfig, mode, usage } from "./auth.js";
+import { budget, chatConfig, mode, pilotAllowed, requirePilotApproval, usage } from "./auth.js";
 import { heldChats, pendingTurns } from "./chat-core.js";
 import { changeChat, chatAccess, chatView } from "./chat-desk.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
@@ -145,8 +145,13 @@ export function snapshot(db: Store, demo = false) {
       );
       return {
         label: id === "codex" ? "Codex" : "Claude Code",
+        approved: pilotAllowed(db, id),
         method: mode(id),
-        status: demo ? "Simulated" : (info?.state ?? "Not checked"),
+        status: demo
+          ? "Simulated"
+          : !pilotAllowed(db, id)
+            ? "Review in setup"
+            : (info?.state ?? "Not checked"),
         quota: info?.quota,
         at: info?.at,
       };
@@ -166,6 +171,7 @@ export function snapshot(db: Store, demo = false) {
   const notices = db.all("notice");
   return {
     selected,
+    pilot: process.env.RELAY_PILOT === "1",
     readiness: demo ? [] : readiness(db),
     preferences: {
       updates: db.meta("updates") ?? "all",
@@ -326,6 +332,18 @@ function settings(db: Store, input: unknown) {
   const file = join(db.root, ".env"),
     worker = join(db.root, "worker.json");
   const cloud = selected === "cloud";
+  if (
+    process.env.RELAY_PILOT === "1" &&
+    (cloud ||
+      Object.entries(values).some(
+        ([k, v]) =>
+          v.trim() &&
+          (k.endsWith("_API_KEY") ||
+            (k === "RELAY_DAILY_USD" && v !== "0") ||
+            (k === "RELAY_CHAT_APIS" && v !== "off")),
+      ))
+  )
+    throw Error("The personal pilot is subscription-only. Use a separate profile for paid APIs.");
   if (!existsSync(file)) initMode(db.root, selected);
   const original = readFileSync(file, "utf8");
   if ((dotenv.parse(original).RELAY_MODE === "cloud") !== cloud)
@@ -635,8 +653,25 @@ async function operation(
     return report.join("\n");
   }
   if (action === "pair") return `DM this code within ten minutes · ${db.tx(() => db.pair())}`;
+  if (action === "pilotProvider") {
+    if (process.env.RELAY_PILOT !== "1" || running(db) || db.meta("halt"))
+      throw Error("Stop the listener and open the unlocked pilot before changing providers.");
+    const { agent, approved } = z
+      .object({ agent: z.enum(["codex", "claude"]), approved: z.boolean() })
+      .parse(input);
+    db.tx(() => {
+      db.put("meta", `pilot-approved-${agent}`, approved);
+      db.put("meta", `health-${agent}-subscription`, {
+        state: approved ? "Not checked" : "Review in setup",
+        at: Date.now(),
+      });
+      db.log("pilot-provider", agent, { approved });
+    });
+    return true;
+  }
   if (action === "login") {
     const agent = z.enum(["codex", "claude"]).parse(input);
+    requirePilotApproval(db, agent);
     if (mode(agent) !== "subscription") throw Error("Switch the agent to subscription mode first.");
     if (process.platform !== "darwin")
       return `RELAY_HOME=${quote(db.root)} ${[process.execPath, ...cliArgs("login", agent)].map(quote).join(" ")}`;

@@ -30,8 +30,7 @@ export function checkedFile(dir, name, digest) {
 }
 export const checks = {
   providerTerms: "Current subscription permissions, overages off and pinned CLI contracts",
-  distribution:
-    "License review including all inventory exceptions, Node, npm and optional components",
+  distribution: "License review including all inventory exceptions, Node and optional components",
   install: "Clean Mac, Gatekeeper, first launch outside checkout and Keychain",
   slack: "Private Slack DM pairing, reply, reconnect, duplicate event and revoked access",
   continuity: "Both subscription logins, chat and task resumption, no API fallback",

@@ -11,7 +11,7 @@
 ## Start here
 
 - **Just looking?** [Watch the tour](docs/media/relay-tour.mp4) or [try the offline demo](#try-it-without-accounts). No Slack workspace or paid API keys required.
-- **Trying Relay with your subscriptions?** Follow the [pilot guide](docs/pilot.md) with a disposable project. Choose Codex or Claude Code. ChatGPT and Claude API chats are separately billed. Subscription work waits for your Mac to reconnect when it sleeps.
+- **Trying Relay with your subscriptions?** Check [provider eligibility](docs/provider-review.md), then run `node scripts/setup.mjs pilot` on your Mac for the [isolated pilot](docs/pilot.md). Choose Codex or Claude Code. ChatGPT and Claude API chats are separately billed. Subscription work waits for your Mac to reconnect when it sleeps.
 - **Having trouble?** Use **Safety → Preview support report** or `relay support`. Review the file locally. Follow [SECURITY.md](SECURITY.md) for sensitive issues.
 
 Source is public. Signed Mac downloads are pending [release verification](docs/release.md). Keep Gatekeeper enabled.

@@ -29,6 +29,8 @@ export async function nativeSessions(
   check(provider, personal);
   if (id !== undefined) z.string().uuid().parse(id);
   if (provider === "codex") return codexThreads(db, personal, id);
+  if (process.env.RELAY_PILOT === "1")
+    throw new Unavailable("Claude SDK imports are off in the pilot.");
   if (process.env.CLAUDE_CONFIG_DIR)
     throw new Unavailable("Use the default Claude Code profile for session imports");
   const module = metadataModule(db.loginRoot);
