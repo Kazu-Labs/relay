@@ -13,7 +13,7 @@ Try the dashboard and terminal demos offline. Exercise setup with a separate tes
 
 ## Public preview
 
-Publish source and reviewed release artifacts only after release-owner approval. Maintain a dated compatibility table, checksums and a private security response channel. Upgrade through a reviewed Homebrew cask or a signed replacement image.
+Keep the public source usable while preparing signed downloads. Publish reviewed release artifacts only after release-owner approval. Maintain a dated compatibility table, checksums and a private security response channel. Upgrade through a reviewed Homebrew cask or a signed replacement image.
 
 ## Later
 

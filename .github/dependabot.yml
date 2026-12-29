@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: ["/", "/runner"]
+    directories: ["/", "/runner", "/macos/clients", "/macos/metadata"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 4

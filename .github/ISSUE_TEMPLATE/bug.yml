@@ -13,6 +13,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: support
+    attributes:
+      label: Optional support report
+      description: Use Safety → Preview support report or relay support. Review before sharing. Remove anything private and never attach the database or raw logs.
+      render: json
+  - type: textarea
     id: steps
     attributes:
       label: Minimal reproduction

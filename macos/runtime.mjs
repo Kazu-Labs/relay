@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assets from "../ui/demo/assets.json" with { type: "json" };
+import { inventory } from "./inventory.mjs";
 
 export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_modules/npm")) {
   mkdirSync(dir, { recursive: true });
@@ -28,8 +29,11 @@ export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_
   for (const [folder, files] of Object.entries({
     ui: ["index.html", "app.js", "style.css", "mark.svg", "wizard.js", "wizard.css", "return.js"],
     "ui/demo": ["assets.json", ...Object.keys(assets)],
+    "macos/metadata": ["package.json", "package-lock.json"],
     "macos/clients": ["package.json", "package-lock.json"],
     docs: [
+      "notices.md",
+      "pilot.md",
       "field-guide.md",
       "modes.md",
       "mac-wizard.md",
@@ -77,11 +81,10 @@ export function runtime(dir, npm = join(dirname(process.execPath), "../lib/node_
     if (!output.includes("OFFLINE DEMO") || !output.includes("Queued."))
       throw Error("Packaged CLI smoke test failed");
     execFileSync(process.execPath, ["dist/cli.js", "init"], opts);
-    execFileSync(
-      process.execPath,
-      ["--input-type=module", "-e", "import '@anthropic-ai/claude-agent-sdk';"],
-      opts,
-    );
+    inventory(dir);
+    const report = JSON.parse(execFileSync(process.execPath, ["dist/cli.js", "support"], opts));
+    if (report.format !== "relay-support-v1" || report.paired)
+      throw Error("Unexpected packaged profile.");
   } finally {
     rmSync(smoke, { recursive: true, force: true });
   }

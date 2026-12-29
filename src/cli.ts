@@ -37,7 +37,7 @@ import { metrics, privacy, scorecard } from "./intelligence.js";
 import { identity, linkOwner, stdioExchange } from "./link.js";
 import { listMemory } from "./memory.js";
 import { cloudRequest, cloudTransport, initMode, keepAwake, modes } from "./modes.js";
-import { firstRun, macPath } from "./onboarding.js";
+import { firstRun, installMetadata, macPath } from "./onboarding.js";
 import { readiness, timeline } from "./perspective.js";
 import { status } from "./router.js";
 import { halt, permissions, unlock } from "./safety.js";
@@ -46,6 +46,7 @@ import { demo, doctor, serve } from "./service.js";
 import { showcase } from "./showcase.js";
 import { describe, details } from "./state.js";
 import { errorText, redact, Store, uid } from "./store.js";
+import { supportReport } from "./support.js";
 import { git, register, reviewedPatch } from "./workspace.js";
 
 process.umask(0o077);
@@ -165,6 +166,10 @@ const sessions = cli
   .description("Show Relay conversations and tasks")
   .action(() => print(listChats(db).join("\n")));
 sessions
+  .command("install-metadata")
+  .description("Download the pinned Claude session metadata SDK for this profile from npm")
+  .action(async () => print(await installMetadata(db, AbortSignal.timeout(600000))));
+sessions
   .command("list <provider>")
   .option("--personal", "Use the default Codex profile")
   .action(async (p, o) => {
@@ -234,6 +239,10 @@ cli
     ),
   );
 cli.command("briefing").action(() => print(briefing(db)));
+cli
+  .command("support")
+  .description("Preview an offline support report. Nothing is sent.")
+  .action(() => print(JSON.stringify(supportReport(db), null, 2)));
 cli.command("diagnostics").action(() => {
   const { link, contact, configured, selected, paired, locked, unknown, alive } = snapshot(db);
   print({

@@ -2,6 +2,22 @@
 
 **Current status – developer alpha.** The repository includes build scripts for macOS. No signed download, verified Homebrew tap, live workspace certification or provider endorsement is implied.
 
+## Preparing a candidate
+
+The source is already public. Start with the [pilot instructions](pilot.md). There is no release upload job. A green workflow covers synthetic checks and ad hoc packaging. It cannot certify a subscription plan or sign a public release.
+
+1. Start with a fresh clone of the reviewed commit, install from the frozen lockfile and run the reproducible checks below. Run `pnpm release:audit` with registry access. Resolve material advisories. Review the [dependency notice queue](notices.md) and the exact staged inventory.
+2. Run `pnpm release:kit` with Git, zip and unzip installed. It builds the source archive, offline guide and demo from a clean checkout. The review ZIP in dist contains only the listed review files, a commit manifest and SHA-256 checksums. Test the extracted kit. Share only after reviewing it.
+3. Use `pnpm release:status` with the authenticated GitHub CLI. It reads the Kazu-Labs/relay repository and exits nonzero unless private vulnerability reports are enabled, main is protected at this commit and the latest push workflow for it passed. Missing access is unknown and blocks verification. Check the protection rules yourself. Require both offline jobs and pull request review, restrict force pushes and deletions, and agree on who can respond to security reports.
+4. Select only architectures you can test. Use an official Node distribution, set up Developer ID and follow the Mac steps below. Ad hoc files always end in `-adhoc.dmg`. Never publish an ad hoc image, an unsigned ZIP, a whole dist directory or a pilot record.
+5. On a Mac, set RELAY_APPLE_TEAM_ID to your public 10-character team ID. Run `pnpm release:pilot arm64` or replace arm64 with x86_64. The command verifies the checksum, signing team, Developer ID, notarization ticket and Gatekeeper assessment. It mounts the image read-only to verify the app, executables, build stamp and notice hash. Use only locally built, trusted candidates. The command creates a private JSON record in dist. It refuses to overwrite an existing record.
+6. Complete the maintainer checks below. Enter the actual device and client versions, date (YYYY-MM-DD) and only the checks you verified in the record. Retain supporting evidence privately. The record is a human attestation. Do not mark an untested feature as supported. Keep cloud, paid APIs, extra channels, integrations and updates out of launch claims until individually validated.
+7. Run `pnpm release:verify arm64` on the release Mac for each target architecture. It repeats the image and repository checks and compares the record with the exact commit, disk hash, version and architecture. Rebuilds require a new record. Publish only after the owner approves the final artifacts, support channel, audience and release notes. The commands never create a GitHub release, change settings or publish the website.
+
+## If a release goes wrong
+
+Pause distribution, disable the affected download or update feed and preserve evidence privately. Tell users to stop dispatch and reconcile incomplete operations. Follow the [rollback procedure](pilot.md#stop-or-roll-back). Revoke compromised credentials at their source. Require a newly verified build before resuming distribution.
+
 ## Compatibility and product boundaries
 
 | Surface | Supported design | Validation needed before public preview |
@@ -30,7 +46,7 @@ CHROME_BIN="$(command -v chromium)" pnpm test:ui
 printf 'new Codex Trip | Hello\ncontinue Trip | More\n/exit\n' | RELAY_HOME="$(mktemp -d)" pnpm demo
 ```
 
-Use the installed Chrome path as appropriate. The Worker command performs a local dry run and Miniflare tests. The runtime test stages production dependencies without optional provider binaries and checks initialization, SDK import and offline chat. CI includes Linux and macOS jobs. Successful Linux checks do not certify macOS.
+Use the installed Chrome path as appropriate. The Worker command performs a local dry run and Miniflare tests. The runtime test stages production dependencies without optional provider binaries and checks initialization, local support output, provider package exclusion and offline chat. CI includes Linux and macOS jobs. Successful Linux checks do not certify macOS.
 
 ## Maintainer validation
 
@@ -51,7 +67,7 @@ Use a clean native Mac with Xcode command line tools and an official Node distri
 
 - `pnpm mac:build` creates a checkout-bound ad hoc app for development.
 - `pnpm mac:package` builds a local test DMG with Node, the profile-independent CLI, UI and production packages. A new staging folder is used per build. The app includes npm and the wizard can install the official coding clients privately. Git and Docker Desktop still require local installation for repository tasks.
-- `pnpm mac:release` requires RELAY_APPLE_IDENTITY set to the Developer ID Application identity, RELAY_NOTARY_PROFILE set to a preconfigured notarytool Keychain profile and RELAY_NODE_LICENSE pointing to the matching Node license. This command sends the signed image to Apple. Run it only with explicit authorization. It signs the nested runtime and app, creates and signs a disk image, requests notarization, staples and validates the ticket, assesses the image and generates a checksum and an architecture-specific cask in dist.
+- `pnpm mac:release` requires RELAY_APPLE_IDENTITY set to the Developer ID Application identity, RELAY_NOTARY_PROFILE set to a preconfigured notarytool Keychain profile and RELAY_NODE_LICENSE pointing to the matching Node license. This command sends the signed image to Apple. Run it only with explicit authorization. It signs the nested runtime and app, creates and signs a disk image, requests notarization, staples and validates the ticket, assesses the image and generates a checksum and an architecture-specific cask named `relay-ARCH.rb` in dist.
 
 Before distribution verify the mounted application with Gatekeeper on another Mac, test both official browser sign-ins, Slack pairing and the practice workflow, move it to Applications and test startup after removing the source checkout. Review the generated cask URL and checksum against the actual approved release. Run Homebrew audit and install checks before adding it to a maintained tap. For two architectures combine the generated casks with Homebrew architecture-specific checksums. No automatic background updater runs.
 

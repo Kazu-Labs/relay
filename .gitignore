@@ -22,3 +22,7 @@ runtime.json
 *.key
 *.p12
 *.mobileprovision
+
+# Local review files
+relay-support.json
+pilot-*.json

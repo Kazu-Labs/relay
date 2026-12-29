@@ -11,7 +11,9 @@ const pages = [
   ["integrations", "Integrations"],
   ["setup", "CLI setup"],
   ["architecture", "Architecture"],
+  ["pilot", "Pilot & support"],
   ["release", "Release checklist"],
+  ["notices", "Dependency notices"],
 ];
 const esc = (s) =>
   s

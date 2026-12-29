@@ -8,6 +8,14 @@
 
 ![Relay DM showing project updates for Atlas and Folio alongside recent Codex and Claude Code chats](docs/media/guided-demo.png)
 
+## Start here
+
+- **Just looking?** [Watch the tour](docs/media/relay-tour.mp4) or [try the offline demo](#try-it-without-accounts). No Slack workspace or paid API keys required.
+- **Trying Relay with your subscriptions?** Follow the [pilot guide](docs/pilot.md) with a disposable project. Choose Codex or Claude Code. ChatGPT and Claude API chats are separately billed. Subscription work waits for your Mac to reconnect when it sleeps.
+- **Having trouble?** Use **Safety → Preview support report** or `relay support`. Review the file locally. Follow [SECURITY.md](SECURITY.md) for sensitive issues.
+
+Source is public. Signed Mac downloads are pending [release verification](docs/release.md). Keep Gatekeeper enabled.
+
 ## Take a project from chat to review
 
 In a paired DM, try `Get Oak ready for launch by Friday`. Relay prepares an audit plan for a registered writable project. Inspect the plan, accept the audit, then approve a separate isolated change. The second subscription worker reviews eligible patches. Dates are guidance. You control acceptance and publishing.

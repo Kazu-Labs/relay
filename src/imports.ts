@@ -1,10 +1,12 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { Capacity, mode, Unavailable } from "./auth.js";
 import type { ChatLine } from "./chat-api.js";
 import { codexThreads } from "./codex.js";
 import { type Conversation, createChat } from "./conversations.js";
+import { metadataModule } from "./onboarding.js";
 import { redact, type Store } from "./store.js";
 
 export const native = z.enum(["codex", "claude-code"]);
@@ -29,7 +31,24 @@ export async function nativeSessions(
   if (provider === "codex") return codexThreads(db, personal, id);
   if (process.env.CLAUDE_CONFIG_DIR)
     throw new Unavailable("Use the default Claude Code profile for session imports");
-  const sdk = await import("@anthropic-ai/claude-agent-sdk");
+  const module = metadataModule(db.loginRoot);
+  let sdk: typeof import("@anthropic-ai/claude-agent-sdk");
+  try {
+    if (
+      !existsSync(module) &&
+      !existsSync(
+        new URL("../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs", import.meta.url),
+      )
+    )
+      throw Error();
+    sdk = existsSync(module)
+      ? await import(pathToFileURL(module).href)
+      : await import("@anthropic-ai/claude-agent-sdk");
+  } catch {
+    throw new Unavailable(
+      "Enable Claude session imports in Setup or run relay sessions install-metadata.",
+    );
+  }
   const rows = id
     ? [await sdk.getSessionInfo(id, { dir })]
     : await sdk.listSessions({ limit: 100 });

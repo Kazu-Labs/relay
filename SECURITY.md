@@ -2,6 +2,10 @@
 
 Relay is an experimental personal service for one trusted local account and one private Slack DM. Run it on a machine you control. Do not expose the database, use it as a hosted service, share logins, or grant access to repositories containing secrets or sensitive data.
 
+## Getting help safely
+
+Use **Safety → Preview support report** or `relay support` to inspect a local report. It contains fixed status labels, operating system family, runtime versions and flags. It never includes raw logs, user messages, URLs, provider output, device identifiers or local paths. The report can still reveal your configuration and whether an action needs attention. Nothing is uploaded. Review it before sharing and remove details you want to keep private. Avoid sending the profile directory, dashboard address, exports or credentials.
+
 ## Data leaving the machine
 
 - Slack receives messages, agent reports, checked file names and any requested diff excerpts or owner-shared media. Check image contents and metadata yourself. Anyone with access to the paired Slack account can act as you.

@@ -2,6 +2,7 @@
 
 ## 0.6.0-alpha.1 · Unreleased
 
+- Added offline support report previews, Slack-only Keychain access and optional local Claude session metadata installation. Added release kit checksums, app dependency inventories and signed-image pilot verification.
 - Added subscription chats to the Mac dashboard with Slack replies, draft protection, project and status filters, and confirmed recovery for stopped messages. Slack Home and the decision inbox now surface stalled chats.
 - Added subscription launch plans with an audit, implementation approval and independent review, previewed chat handoffs and a decision inbox.
 - Added mobile review cards, observed risk alerts, private note suggestions, timeline search, focus controls and setup evidence.

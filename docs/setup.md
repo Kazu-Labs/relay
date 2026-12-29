@@ -43,7 +43,9 @@ Stop the old listener before starting the updated build with the same profile. S
 
 The CLI reads ~/.relay/.env, independently of the current directory. Set RELAY_HOME in the shell to change the storage root. Use a private directory outside every project and keep permissions at 0700 for the directory and 0600 for the file. Existing environment variables take precedence. The example values are placeholders and editable estimates.
 
-On macOS, create three generic password items in Keychain Access. Use your short login name from `id -un` as Account, and the following item names.
+For subscription-only CLI use on macOS, set RELAY_KEYCHAIN=slack. Create only relay.SLACK_APP_TOKEN and relay.SLACK_BOT_TOKEN in Keychain Access and leave both token fields empty in the profile file. This mode never requests the Chief key. Use the manual setup path for Keychain profiles. The personal wizard stores Slack tokens in the private profile file.
+
+For a separately funded Chief as well, create three generic password items in Keychain Access. Use your short login name from `id -un` as Account, and the following item names.
 
 - relay.RELAY_OPENAI_API_KEY
 - relay.SLACK_APP_TOKEN

@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { cleanSource, diskName } from "../scripts/release-lib.mjs";
 import { runtime } from "./runtime.mjs";
 
 if (process.platform !== "darwin")
@@ -19,7 +20,9 @@ const portable = release || process.argv.includes("--portable");
 const identity = process.env.RELAY_APPLE_IDENTITY;
 const profile = process.env.RELAY_NOTARY_PROFILE;
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-const arch = process.arch === "arm64" ? "arm64" : "x86_64";
+const arch = process.arch === "x64" ? "x86_64" : process.arch;
+const name = diskName(version, arch, release);
+const commit = release ? cleanSource().commit : "development";
 if (release && (!identity?.startsWith("Developer ID Application: ") || !profile))
   throw Error("Set RELAY_APPLE_IDENTITY and RELAY_NOTARY_PROFILE for a signed release");
 const framework = process.env.RELAY_SPARKLE_DIR;
@@ -45,6 +48,14 @@ if (framework || feed || publicKey) {
   execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", source]);
 }
 if (release) {
+  const libraries = execFileSync("/usr/bin/otool", ["-L", process.execPath], { encoding: "utf8" });
+  if (
+    libraries
+      .split("\n")
+      .slice(1)
+      .some((line) => line.trim() && !/^\s*\/(usr\/lib|System\/Library)\//.test(line))
+  )
+    throw Error("Use an official self-contained Node distribution.");
   if (
     !process.env.RELAY_NODE_LICENSE ||
     !readFileSync(process.env.RELAY_NODE_LICENSE, "utf8").includes("Permission is hereby granted")
@@ -159,6 +170,10 @@ const sign = (file, ...opts) =>
   );
 if (portable) {
   const dest = `${contents}/Resources/runtime`;
+  writeFileSync(
+    `${contents}/Resources/build.json`,
+    JSON.stringify({ version, commit, arch, buildNumber }),
+  );
   runtime(dest);
   copyFileSync(process.execPath, `${contents}/MacOS/node`);
   if (release && !process.env.RELAY_NODE_LICENSE)
@@ -171,7 +186,7 @@ sign(app);
 run("/usr/bin/codesign", "--verify", "--deep", "--strict", app);
 if (portable) {
   symlinkSync("/Applications", resolve(stage, "Applications"));
-  const name = `Relay-${version}-${arch}.dmg`;
+
   const disk = resolve("dist", name);
   run(
     "hdiutil",
@@ -221,7 +236,7 @@ if (portable) {
   writeFileSync(`${disk}.sha256`, `${hash}  ${name}\n`);
   if (release)
     writeFileSync(
-      "dist/relay.rb",
+      `dist/relay-${arch}.rb`,
       `cask "relay" do
   version "${version}"
   sha256 "${hash}"

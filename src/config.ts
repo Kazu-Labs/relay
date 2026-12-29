@@ -2,6 +2,11 @@ import { execFileSync } from "node:child_process";
 import { userInfo } from "node:os";
 import { z } from "zod";
 
+export function keychainItems(setting: string | undefined) {
+  if (setting === "slack") return ["SLACK_APP_TOKEN", "SLACK_BOT_TOKEN"];
+  if (setting === "1") return ["RELAY_OPENAI_API_KEY", "SLACK_APP_TOKEN", "SLACK_BOT_TOKEN"];
+  return [];
+}
 export function config() {
   const env = process.env;
   const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -18,9 +23,10 @@ export function config() {
     RELAY_EVENING: time.or(z.literal("")).optional(),
   }).parse(env);
   new Intl.DateTimeFormat("en", { timeZone: env.RELAY_TZ || "Asia/Tokyo" });
-  if (env.RELAY_KEYCHAIN !== "1") return;
+  const items = keychainItems(env.RELAY_KEYCHAIN);
+  if (!items.length) return;
   if (process.platform !== "darwin") throw Error("Keychain requires macOS");
-  for (const k of ["RELAY_OPENAI_API_KEY", "SLACK_APP_TOKEN", "SLACK_BOT_TOKEN"]) {
+  for (const k of items) {
     if (env[k]) continue;
     try {
       env[k] = execFileSync(

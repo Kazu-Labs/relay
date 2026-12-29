@@ -182,3 +182,11 @@ The authenticated loopback dashboard reads `chatView` and submits a literal mess
 A submission carries a request UUID and a fingerprint of the displayed state. This binds the paired destination, worker, stop epoch and subscription choices. For an existing chat it also binds the conversation, native session, latest turn and outstanding queue, including the attempt count. The write transaction checks the fingerprint, records the change and audit event, and stores a receipt with the payload digest and chat ID. An identical submission returns its receipt. A changed submission cannot reuse that UUID. Receipts survive deletion of the local conversation and contain no prompt text.
 
 Slack and the Mac share the ordered queue and answer outbox. The Mac waits for earlier turns before accepting another reply. Slack can queue follow-ups. A blocked, uncertain or capacity-limited first turn holds later messages. The Mac dashboard and local Slack inbox show the reason. Retrying or skipping in the dashboard requires confirmation against that exact attempt. A receipt prevents duplicate queue mutations, but external delivery may still be uncertain. Relay never automatically retries an uncertain provider call.
+
+## Public build boundaries
+
+The support report is an allowlist built from profile flags and cached states. Unknown values collapse to fixed strings. Login observations expire after one hour. It never runs a provider, reads a credential store or sends the report. Saving from the dashboard exports the exact preview.
+
+The Mac production dependency tree excludes the Claude Agent SDK, native clients and optional platform binaries. The optional metadata installer uses an independent npm lockfile, a private staging directory and an atomic rename. It disables lifecycle scripts and omits optional dependencies. If session verification fails, dispatch remains blocked. Subscription-only Keychain mode reads the two Slack items exclusively.
+
+The [release checks](release.md) distinguish source kits, ad hoc Mac test images and Developer ID images. Signed builds embed the commit and architecture. Verification binds a local human review record to the final disk hash. Checksums detect accidental changes and must be obtained through a trusted channel. No pilot record is collected remotely.

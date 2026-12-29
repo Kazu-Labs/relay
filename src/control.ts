@@ -17,6 +17,7 @@ import { budget, chatConfig, mode, usage } from "./auth.js";
 import { heldChats, pendingTurns } from "./chat-core.js";
 import { changeChat, chatAccess, chatView } from "./chat-desk.js";
 import { readChecks, saveChecks, tryChecks } from "./checks.js";
+import { keychainItems } from "./config.js";
 import { bindSource, catalog } from "./connectors.js";
 import { priorities } from "./desk.js";
 import { clonePublic, discover, enroll } from "./discovery.js";
@@ -35,7 +36,9 @@ import {
   clientsReady,
   dockerReady,
   installClients,
+  installMetadata,
   manifest,
+  metadataModule,
   openUtility,
   personal,
   practice,
@@ -50,6 +53,7 @@ import { doctor } from "./service.js";
 import { type Binding, releaseFor } from "./shipping.js";
 import { automaticChecks, move } from "./state.js";
 import { errorText, key, redact, type Store, uid } from "./store.js";
+import { supportReport } from "./support.js";
 import { register } from "./workspace.js";
 
 export function running(db: Store) {
@@ -244,6 +248,7 @@ export function snapshot(db: Store, demo = false) {
     platform: process.platform,
     onboarding: !demo && !!db.meta("onboarding"),
     personal: personal(),
+    metadataReady: existsSync(metadataModule(db.loginRoot)),
     oauthReady: !demo && oauthConfigured(),
     slackSaved: !!(process.env.SLACK_APP_TOKEN && process.env.SLACK_BOT_TOKEN),
     practice: !!db.meta("practice"),
@@ -415,6 +420,7 @@ async function operation(
   demo: boolean,
   signal: AbortSignal,
 ) {
+  if (action === "support") return supportReport(db, demo);
   if (action === "status") return snapshot(db, demo);
   if (action === "chatView") {
     const v =
@@ -602,6 +608,10 @@ async function operation(
     });
   }
   if (action === "settings") return settings(db, input);
+  if (action === "installMetadata") {
+    if (db.meta("revoked") || db.meta("halt")) throw Error("Unlock your profile first.");
+    return installMetadata(db, signal);
+  }
   if (action === "doctor") {
     await doctor(db);
     const report = snapshot(db)
@@ -798,7 +808,7 @@ async function operation(
       if (!process.env.RELAY_LINK_OWNER)
         throw Error("Complete the cloud link identity before starting.");
     } else if (
-      process.env.RELAY_KEYCHAIN !== "1" &&
+      !keychainItems(process.env.RELAY_KEYCHAIN).length &&
       (!process.env.SLACK_APP_TOKEN || !process.env.SLACK_BOT_TOKEN)
     )
       throw Error("Save both Slack tokens before starting.");

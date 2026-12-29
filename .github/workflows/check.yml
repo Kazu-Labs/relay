@@ -27,7 +27,7 @@ jobs:
       - run: printf 'Ask Codex to review Hima\nstatus\n/exit\n' | RELAY_HOME="$(mktemp -d)" node dist/cli.js demo
       - if: runner.os == 'Linux'
         run: |
-          pnpm release:source
+          pnpm release:kit
           pnpm test:runtime
           pnpm runner
           RELAY_DOCKER_TEST=1 CHROME_BIN="$(command -v google-chrome)" pnpm test:ui

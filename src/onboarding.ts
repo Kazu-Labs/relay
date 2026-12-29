@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { parse } from "yaml";
 import { z } from "zod";
 import { environment, mode } from "./auth.js";
+import { keychainItems } from "./config.js";
 import { execution, imageId, runnerImage } from "./sandbox.js";
 import type { Agent, Store } from "./store.js";
 import { register } from "./workspace.js";
@@ -62,7 +63,7 @@ export function personal() {
     mode("codex") === "subscription" &&
     mode("claude") === "subscription" &&
     process.env.RELAY_MODE !== "cloud" &&
-    process.env.RELAY_KEYCHAIN !== "1" &&
+    !keychainItems(process.env.RELAY_KEYCHAIN).length &&
     !process.env.RELAY_OPENAI_API_KEY &&
     !process.env.RELAY_GEMINI_API_KEY &&
     (!process.env.RELAY_CHAT_APIS || process.env.RELAY_CHAT_APIS === "off")
@@ -97,7 +98,7 @@ async function install(dir: string, source: string, signal: AbortSignal) {
     "--no-audit",
     "--no-fund",
     "--ignore-scripts",
-    "--include=optional",
+    source === "macos/metadata" ? "--omit=optional" : "--include=optional",
     "--registry=https://registry.npmjs.org",
   ];
   const opts = {
@@ -117,6 +118,29 @@ async function install(dir: string, source: string, signal: AbortSignal) {
   if (existsSync(bundled)) await exec(process.execPath, [bundled, ...args], opts);
   else await exec("npm", args, opts);
   rmSync(join(dir, ".cache"), { recursive: true, force: true });
+}
+
+// Metadata imports are optional. The distributable contains only the locked manifest.
+const metadataDir = "session-import-0.3.358";
+export function metadataModule(root: string) {
+  return join(root, metadataDir, "node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs");
+}
+export async function installMetadata(db: Store, signal: AbortSignal) {
+  if (existsSync(metadataModule(db.loginRoot)))
+    return "Claude session imports are already installed.";
+  const dir = mkdtempSync(join(db.loginRoot, ".import-"));
+  try {
+    await install(dir, "macos/metadata", signal);
+    signal.throwIfAborted();
+    renameSync(dir, join(db.loginRoot, metadataDir));
+    return "Claude session imports installed for this profile.";
+  } catch {
+    throw Error(
+      "Could not install session imports. Check network and disk space. Existing chats are unchanged.",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export async function installClients(db: Store, signal: AbortSignal) {

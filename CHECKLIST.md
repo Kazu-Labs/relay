@@ -14,6 +14,8 @@
 - [x] Worker emulation with signed fixtures, duplicate delivery, handoff, revocation and reconnect
 - [x] Budget, retention, access and dispatch-lock regression tests
 - [x] Staged production JavaScript dependency smoke test on Linux
+- [x] Offline support export, dependency inventory and exact-build pilot record tests
+- [ ] Verify [repository protections and signed images](docs/release.md#preparing-a-candidate) against the exact candidate
 - [ ] Confirm current platform terms and review redistribution licenses
 - [x] Swift app build and ad hoc DMG packaging on GitHub's macOS runner
 - [ ] Developer ID signing, notarization, clean install, update and uninstall on physical Macs

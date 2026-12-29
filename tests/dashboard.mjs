@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dashboard } from "../dist/control.js";
@@ -85,6 +85,18 @@ try {
   for (const x of ["Projects", "Activity", "Safety", "Setup", "Tasks"]) {
     await click(x);
     await shot(x.toLowerCase());
+    if (x === "Safety") {
+      await click("Preview support report");
+      const preview = await page.locator("#supportReport").textContent();
+      assert.equal(JSON.parse(preview).profile, "demo");
+      assert(!preview.includes(db.root) && !preview.includes("checkout"));
+      const wait = page.waitForEvent("download", { timeout: 4500 });
+      await click("Save report");
+      const saved = await wait;
+      assert.equal(saved.suggestedFilename(), "relay-support.json");
+      assert.equal(readFileSync(await saved.path(), "utf8"), preview);
+      await click("Close");
+    }
   }
   await click("Memory");
   await shot("memory");

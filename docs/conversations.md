@@ -83,6 +83,8 @@ A limit, failed login or uncertain response holds the conversation and later tur
 
 ## 3. Continue earlier work
 
+Mac packages keep the optional Claude session metadata reader outside the app. For **Claude Code imports** only, choose **Setup → Import existing Claude Code sessions → Enable Claude session imports** or run `relay sessions install-metadata`. This downloads the pinned official SDK and dependencies from npm into this profile with lifecycle scripts and optional binaries disabled. The SDK only looks up local metadata. New conversations and coding tasks use the official CLI. Source checkouts include the SDK as a development dependency.
+
 Run imports locally on the machine with the sessions. Stop using the original terminal session before linking. Only link your own trusted sessions. The metadata list shows up to 100 recent entries. A known supported UUID can also be supplied directly.
 
 ```sh

@@ -731,7 +731,7 @@ function setup() {
     "</form>" +
     box(
       "4. Sign in with your subscriptions",
-      `<div class="line">${act("Log in to Codex", "login", "codex")}${act("Log in to Claude Code", "login", "claude")}${act("Check logins", "doctor")}</div><p>Finish sign-in in the provider’s browser window. Never paste login tokens into Slack.</p>`,
+      `<div class="line">${act("Log in to Codex", "login", "codex")}${act("Log in to Claude Code", "login", "claude")}${act("Check logins", "doctor")}</div><p>Finish sign-in in the provider’s browser window. Never paste login tokens into Slack.</p>${!data.demo && !data.metadataReady ? `<details><summary>Import existing Claude Code sessions</summary><p>Optional. Download the Claude Agent SDK from npm for local session lookup. Your chats and tasks still run through Claude Code.</p>${act("Enable Claude session imports", "installMetadata")}</details>` : ""}`,
     ) +
     box(
       "5. Start and verify",
@@ -869,6 +869,10 @@ function render() {
       heading(
         "Safety and usage",
         "An emergency stop holds dispatch until you explicitly unlock it.",
+      ) +
+      box(
+        "Get help",
+        `<p>Check connection and sign-in status before reporting a problem. Preview a local report without messages, project names, paths or tokens.</p>${act("Preview support report", "support")}`,
       ) +
       box("Privacy and context", `<pre>${escapeText(d.privacy)}</pre>`) +
       box("Usage", `<pre>${escapeText(d.usage)}</pre>`) +
@@ -1125,6 +1129,23 @@ async function click(b) {
     toast(await api(a, c));
     return refresh();
   }
+  if (a === "support") {
+    const report = await api("support");
+    return modal(
+      `<h2>Review support report</h2><p>This is a local snapshot. Login checks expire after an hour. No information has been sent.</p><pre id="supportReport">${escapeText(JSON.stringify(report, null, 2))}</pre><div class="line">${act("Save report", "saveSupport", "", "primary")}</div><small>Choose what to share. Never post logs, setup links or credentials. Report security concerns privately.</small>`,
+    );
+  }
+  if (a === "saveSupport") {
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(
+      new Blob([$("#supportReport").textContent], { type: "application/json" }),
+    );
+    link.href = url;
+    link.download = "relay-support.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return;
+  }
   if (a === "doctor") return diagnostics();
   if (a === "wizard.open" || a === "wizard.build") {
     b.disabled = true;
@@ -1347,6 +1368,8 @@ async function click(b) {
     return modal(`<h2>Daily briefing</h2><pre>${escapeText(data.briefing)}</pre>`);
   if (["start", "login"].includes(a)) $("dialog").close();
   const warn = {
+    installMetadata:
+      "Download the pinned Claude Agent SDK and dependencies from npm into this profile?",
     stopOutcome: "Stop this plan and cancel its outstanding work?",
     withdrawDraft: "Withdraw this draft? It can no longer start work. A copy may remain in Slack.",
     unschedule: "Stop future runs? Existing tasks are unaffected.",
